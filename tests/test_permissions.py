@@ -234,6 +234,83 @@ def test_junction_state_dir_is_refused(tmp_path: Path) -> None:
         ensure_private_dir(link)
 
 
+def grant(path: Path, ace: str) -> None:
+    subprocess.run(["icacls", str(path), "/grant", ace], check=True, capture_output=True)
+
+
+@WINDOWS_ONLY
+@pytest.mark.parametrize(
+    "ace",
+    [
+        "*S-1-1-0:(OI)(CI)M",  # Everyone: modify
+        "*S-1-5-32-545:(OI)(CI)RX",  # Users: read (files would inherit it)
+        "*S-1-5-11:(OI)(CI)W",  # Authenticated Users: write
+    ],
+)
+def test_existing_dir_granting_others_is_refused_and_unchanged(tmp_path: Path, ace: str) -> None:
+    """Files inherit the directory DACL, so a broad existing directory is refused."""
+    existing = tmp_path / "shared"
+    existing.mkdir()
+    grant(existing, ace)
+    before = icacls(existing)
+    with pytest.raises(InsecurePathError, match="also grants access"):
+        ensure_private_dir(existing)
+    assert icacls(existing) == before
+    assert list(existing.iterdir()) == []
+
+
+@WINDOWS_ONLY
+@pytest.mark.slow
+def test_daemon_refuses_broad_existing_state_dir(tmp_path: Path) -> None:
+    from cli.start import DaemonControlError
+    from tests.conftest import base_config, write_config
+
+    config_path = write_config(tmp_path, base_config())
+    state = load_config(config_path).daemon.state_dir
+    state.mkdir()
+    grant(state, "*S-1-1-0:(OI)(CI)F")
+    with pytest.raises((InsecurePathError, DaemonControlError)):
+        start_daemon(config_path)
+    assert list(state.iterdir()) == []
+
+
+@WINDOWS_ONLY
+def test_existing_dir_with_null_dacl_is_refused(tmp_path: Path) -> None:
+    existing = tmp_path / "open"
+    existing.mkdir()
+    script = (
+        f"$a = Get-Acl -LiteralPath '{existing}'; "
+        "$a.SetSecurityDescriptorSddlForm('D:NO_ACCESS_CONTROL'); "
+        f"Set-Acl -LiteralPath '{existing}' -AclObject $a"
+    )
+    subprocess.run(
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+        check=True,
+        capture_output=True,
+    )
+    with pytest.raises(InsecurePathError, match="no DACL"):
+        ensure_private_dir(existing)
+
+
+@WINDOWS_ONLY
+def test_inherit_only_creator_owner_is_accepted(tmp_path: Path) -> None:
+    existing = tmp_path / "creator"
+    existing.mkdir()
+    grant(existing, "*S-1-3-0:(OI)(CI)(IO)F")
+    ensure_private_dir(existing)
+
+
+@WINDOWS_ONLY
+def test_existing_file_granting_others_is_refused(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    ensure_private_dir(state)
+    target = state / "daemon.err.log"
+    target.write_bytes(b"")
+    grant(target, "*S-1-1-0:R")
+    with pytest.raises(InsecurePathError, match="also grants access"):
+        open_private_file(target, os.O_WRONLY | os.O_APPEND)
+
+
 @POSIX_ONLY
 @pytest.mark.skipif(
     sys.platform != "win32" and os.geteuid() == 0,
