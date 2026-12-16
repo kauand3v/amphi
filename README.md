@@ -14,7 +14,7 @@ containment**. It is a Phase-0 MVP: a single-host lab tool for one trusted admin
 
 ## Status
 
-Verified on 16 Dec 2026 at commit `538ef20`. "Tested" means the automated suite in `tests/` passed on that platform. Linux runs were in a container, not on a real server.
+Verified on 16 Dec 2026 at commit `e8eebb1`. "Tested" means the automated suite in `tests/` passed on that platform. Linux runs were in a container, not on a real server.
 
 | Feature | Status | Windows 11 (local) | Linux | Notes |
 |---|---|---|---|---|
@@ -95,9 +95,21 @@ repository root.
   `containment_access_denied`, `containment_failed` or `containment_dry_run`, sharing an
   `action_id`. Fields: actor user, PID, host and elevation; target PID, name, creation time,
   executable, owner and parent PID; requested action; reason; result; error.
-* Both files rotate at `max_bytes`, keeping `backup_count` old files. On Linux and other POSIX
-  systems, log and state files are created `0600` and new directories `0700`. On Windows they
-  inherit the folder's ACL. `.amphi/daemon.err.log` holds daemon stderr and keeps one old copy.
+* Both files rotate at `max_bytes`, keeping `backup_count` old files. `.amphi/daemon.err.log`
+  holds daemon stderr and keeps one old copy.
+
+## File permissions
+
+| | POSIX (Linux) | Windows |
+|---|---|---|
+| Directories Amphi creates (state, logs) | `0700` | Protected DACL: current user, SYSTEM, Administrators (Windows may add OWNER RIGHTS, which is the same user); no inheritance |
+| State and log files (`daemon.json`, `amphi.lock`, `daemon.err.log`, `stop.request`, event and audit logs) | `0600` from creation, independent of the umask | Inherit the directory's DACL |
+| Existing file with looser permissions | Tightened to `0600` | Left as is |
+| Existing directory | Never changed; refused if a symlink, owned by another non-root user, or group/other-writable | Never changed; refused if a junction or link |
+| Symlink at a state or log file path | Refused (`O_NOFOLLOW`); the target is not touched | Refused |
+
+Permission failures stop the command with an error; they are never ignored. A user who
+cannot read the daemon's state gets "Permission denied", not a false "stopped".
 * Logs contain host names, process names, executable paths and user names. They contain no
   environment variables, command lines or credentials. They are not tamper-evident.
 
@@ -131,8 +143,9 @@ Destructive tests only target child processes the suite starts itself.
 
 | Platform | Result (16 Dec 2026) |
 |---|---|
-| Windows 11 Pro (local), Python 3.10, 3.11, 3.12, 3.13 | 95 passed, 4 skipped (POSIX-only tests) |
-| Linux (cloud container), Python 3.10, 3.11, 3.12, 3.13, as root and non-root | 99 passed, 0 skipped |
+| Windows 11 Pro (local PC), Python 3.10, 3.11, 3.12, 3.13 | 99 passed, 18 skipped (POSIX-only tests) |
+| Linux (cloud container), Python 3.10, 3.11, 3.12, 3.13, as root and non-root | 112 passed, 5 skipped (4 Windows-only; 1 root-only or non-root-only test) |
+| Linux cross-user check (`scripts/cross_user_check.sh`, two real unprivileged users), Python 3.10–3.13 | 31 of 31 checks passed |
 | GitHub Actions (`.github/workflows/python-tests.yml`) | Defined for Ubuntu and Windows × Python 3.10–3.13; not yet run |
 
 ## Repository layout
