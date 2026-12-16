@@ -11,10 +11,12 @@ import math
 import os
 import sys
 import tempfile
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import IO, Any
+from typing import IO, Any, TypeVar
 
 import psutil
 
@@ -41,13 +43,38 @@ def _write_private_text(target: Path, text: str) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(text)
-        os.replace(temporary, target)
+        _retry_windows_sharing(lambda: os.replace(temporary, target))
     except BaseException:
         try:
             os.unlink(temporary)
         except FileNotFoundError:
             pass
         raise
+
+
+_T = TypeVar("_T")
+WINDOWS_SHARING_RETRY_SECONDS = 2.0
+
+
+def _retry_windows_sharing(operation: Callable[[], _T]) -> _T:
+    """Run ``operation``, retrying briefly on Windows if it raises PermissionError.
+
+    On Windows, opening a file while another process renames a file over it
+    (``os.replace``), or renaming over a file another process has open, fails
+    with "access denied" for a moment. Reproduced on Windows 11 with one thread
+    writing metadata and another reading it. A real ACL denial persists, so it
+    is still raised once the retry window has passed.
+    """
+    if sys.platform != "win32":
+        return operation()
+    deadline = time.monotonic() + WINDOWS_SHARING_RETRY_SECONDS
+    while True:
+        try:
+            return operation()
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.01)
 
 
 @dataclass
@@ -124,7 +151,7 @@ def read_metadata(state_dir: Path) -> dict[str, Any] | None:
     """
     path = metadata_path(state_dir)
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(_retry_windows_sharing(lambda: path.read_text(encoding="utf-8")))
     except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
         return None
     except (json.JSONDecodeError, UnicodeError):

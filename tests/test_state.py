@@ -111,3 +111,38 @@ def test_unreaped_exited_child_is_not_running() -> None:
         assert not same_process(child.pid, created)
     finally:
         child.wait()
+
+
+def test_metadata_reads_and_replacements_do_not_race(tmp_path: Path) -> None:
+    """On Windows, reading while os.replace swaps the file failed with access denied.
+
+    Reproduced on Windows 11 before the fix: in 5 s, 564 reads and 238
+    replacements raised PermissionError.
+    """
+    import threading
+    import time
+
+    write_metadata(tmp_path, pid=os.getpid(), create_time=1.0, config_path=tmp_path)
+    stop_at = time.monotonic() + 2.0
+    errors: list[BaseException] = []
+
+    def writer() -> None:
+        while time.monotonic() < stop_at:
+            try:
+                write_metadata(tmp_path, pid=os.getpid(), create_time=1.0, config_path=tmp_path)
+            except BaseException as exc:  # recorded and asserted below
+                errors.append(exc)
+
+    def reader() -> None:
+        while time.monotonic() < stop_at:
+            try:
+                assert read_metadata(tmp_path) is not None
+            except BaseException as exc:  # recorded and asserted below
+                errors.append(exc)
+
+    threads = [threading.Thread(target=writer), threading.Thread(target=reader)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert errors == []
