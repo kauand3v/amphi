@@ -161,9 +161,14 @@ def same_process(pid: int, create_time: float) -> bool:
     try:
         proc = psutil.Process(pid)
         actual = float(proc.create_time())
+        if not math.isclose(
+            actual, create_time, rel_tol=0.0, abs_tol=CREATE_TIME_TOLERANCE_SECONDS
+        ):
+            return False
+        # An exited but not yet reaped child (zombie) is not a running daemon.
+        return bool(proc.status() != psutil.STATUS_ZOMBIE)
     except (psutil.Error, OSError, ValueError):
         return False
-    return math.isclose(actual, create_time, rel_tol=0.0, abs_tol=CREATE_TIME_TOLERANCE_SECONDS)
 
 
 def running_metadata(state_dir: Path) -> dict[str, Any] | None:

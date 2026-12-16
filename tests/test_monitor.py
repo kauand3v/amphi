@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -175,3 +176,8 @@ def test_real_host_scan_does_not_raise() -> None:
     )
     mon.prime()
     assert mon.scan_once() == []
+
+
+def test_daemon_does_not_report_itself(procs: list[FakeProcess]) -> None:
+    procs.append(FakeProcess(os.getpid(), "python", cpu=99.0))
+    assert make_monitor().scan_once(now=0.0) == []

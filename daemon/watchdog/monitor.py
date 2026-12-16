@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 import platform
 import time
 from dataclasses import dataclass
@@ -37,6 +38,7 @@ class ProcessMonitor:
         self.logger = logger
         self.platform = platform.system()
         self._cooldown: dict[tuple[object, ...], float] = {}
+        self._own_pid = os.getpid()
 
     def prime(self) -> None:
         """Take a non-blocking CPU sample so the next scan has a baseline."""
@@ -51,6 +53,8 @@ class ProcessMonitor:
         self._prune_cooldown(clock)
         events: list[dict[str, object]] = []
         for proc in psutil.process_iter(["pid", "name", "create_time"]):
+            if proc.pid == self._own_pid:
+                continue  # the daemon's own sampling load is not an anomaly
             snapshot = self._snapshot(proc)
             if snapshot is None or not self._selected(snapshot):
                 continue

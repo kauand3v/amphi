@@ -89,3 +89,22 @@ def test_state_dir_is_private_on_posix(tmp_path: Path) -> None:
     state = tmp_path / "state"
     request_stop(state)
     assert (state.stat().st_mode & 0o777) == 0o700
+
+
+@pytest.mark.skipif(os.name == "nt", reason="zombies are a POSIX concept")
+def test_unreaped_exited_child_is_not_running() -> None:
+    """A stopped daemon left as a zombie must not count as running."""
+    import subprocess
+    import sys
+    import time
+
+    child = subprocess.Popen([sys.executable, "-c", "pass"])
+    created = psutil.Process(child.pid).create_time()
+    deadline = time.monotonic() + 10
+    while psutil.Process(child.pid).status() != psutil.STATUS_ZOMBIE:
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    try:
+        assert not same_process(child.pid, created)
+    finally:
+        child.wait()
