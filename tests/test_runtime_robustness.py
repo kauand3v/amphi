@@ -396,6 +396,82 @@ def _deny_actions_on(pid: int) -> None:
         kernel32.CloseHandle(handle)
 
 
+@contextmanager
+def se_debug_privilege_disabled() -> Iterator[None]:
+    """Disable SeDebugPrivilege in this process's token, then restore it exactly.
+
+    psutil enables SeDebugPrivilege on import when the token holds it (elevated
+    administrators, e.g. GitHub Actions Windows runners). With it enabled,
+    OpenProcess ignores the target's DACL, so the OS denial this test needs
+    cannot happen. Without the privilege in the token this does nothing.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    class Luid(ctypes.Structure):
+        _fields_ = [("LowPart", wintypes.DWORD), ("HighPart", wintypes.LONG)]
+
+    class LuidAndAttributes(ctypes.Structure):
+        _fields_ = [("Luid", Luid), ("Attributes", wintypes.DWORD)]
+
+    class TokenPrivileges(ctypes.Structure):
+        _fields_ = [("PrivilegeCount", wintypes.DWORD), ("Privileges", LuidAndAttributes * 1)]
+
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    advapi32.OpenProcessToken.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.HANDLE),
+    ]
+    advapi32.LookupPrivilegeValueW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.LPCWSTR,
+        ctypes.POINTER(Luid),
+    ]
+    advapi32.AdjustTokenPrivileges.argtypes = [
+        wintypes.HANDLE,
+        wintypes.BOOL,
+        ctypes.POINTER(TokenPrivileges),
+        wintypes.DWORD,
+        ctypes.POINTER(TokenPrivileges),
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    advapi32.AdjustTokenPrivileges.restype = wintypes.BOOL
+    error_not_all_assigned = 1300
+
+    token = wintypes.HANDLE()
+    # TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY
+    if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), 0x20 | 0x8, token):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        luid = Luid()
+        if not advapi32.LookupPrivilegeValueW(None, "SeDebugPrivilege", ctypes.byref(luid)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        disable = TokenPrivileges(1, (LuidAndAttributes * 1)(LuidAndAttributes(luid, 0)))
+        previous = TokenPrivileges()
+        size = wintypes.DWORD()
+        ctypes.set_last_error(0)
+        ok = advapi32.AdjustTokenPrivileges(
+            token, False, disable, ctypes.sizeof(previous), previous, ctypes.byref(size)
+        )
+        error = ctypes.get_last_error()
+        if not ok:
+            raise ctypes.WinError(error)
+        held = error != error_not_all_assigned
+        try:
+            yield
+        finally:
+            # Restore the privilege's original state (enabled or not), only if held.
+            if held and previous.PrivilegeCount:
+                if not advapi32.AdjustTokenPrivileges(token, False, previous, 0, None, None):
+                    raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel32.CloseHandle(token)
+
+
 @WINDOWS_ONLY
 @pytest.mark.parametrize("action", ["suspend", "kill"])
 def test_real_os_access_denied_is_reported_and_audited(
@@ -407,8 +483,9 @@ def test_real_os_access_denied_is_reported_and_audited(
     child = spawn_child()
     _deny_actions_on(child.pid)
     config = load_config(config_path)
-    with pytest.raises(AccessDeniedError, match="access denied"):
-        isolate_process(child.pid, action, config=config, reason="test")
+    with se_debug_privilege_disabled():
+        with pytest.raises(AccessDeniedError, match="access denied"):
+            isolate_process(child.pid, action, config=config, reason="test")
     assert child.poll() is None
     assert not is_suspended(child.pid)
     lines = config.logging.audit_path.read_text(encoding="utf-8").splitlines()

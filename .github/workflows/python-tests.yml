@@ -75,5 +75,5 @@ jobs:
         shell: powershell
         run: |
           $python = (Get-Command python).Source
-          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows_cross_user_check.ps1 -Python $python
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows_cross_user_check.ps1 -Python $python -Repo $env:GITHUB_WORKSPACE
           exit $LASTEXITCODE

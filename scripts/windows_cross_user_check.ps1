@@ -33,11 +33,23 @@
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Python,
-    [string]$Repo = (Split-Path -Parent $PSScriptRoot),
+    # Defaults to the repository that contains this script, resolved below:
+    # Windows PowerShell 5.1 leaves $PSScriptRoot empty in parameter defaults.
+    [string]$Repo = '',
     [string]$Root = 'C:\amphi-xu'
 )
 
 $ErrorActionPreference = 'Stop'
+if (-not $Repo) {
+    $scriptDir = $PSScriptRoot
+    if (-not $scriptDir) { $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
+    $Repo = Split-Path -Parent $scriptDir
+}
+if (-not (Test-Path -LiteralPath (Join-Path $Repo 'pyproject.toml'))) {
+    Write-Output "precondition: $Repo is not the Amphi repository (no pyproject.toml)"
+    exit 2
+}
+$Repo = (Resolve-Path -LiteralPath $Repo).Path
 $Owner = 'amphi_xu_owner'
 $Other = 'amphi_xu_other'
 
