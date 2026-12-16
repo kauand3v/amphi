@@ -1,0 +1,103 @@
+"""Shared fixtures. Destructive tests only ever target processes spawned here."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import psutil
+import pytest
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+# On Windows a venv's python.exe is a launcher that runs the real interpreter as a
+# child. Dedicated test processes use the base interpreter so the PID we hold is
+# the process that actually runs.
+CHILD_PYTHON = getattr(sys, "_base_executable", sys.executable) or sys.executable
+
+
+def write_config(directory: Path, data: object) -> Path:
+    path = directory / "amphi.yaml"
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    return path
+
+
+def base_config(**monitor: object) -> dict[str, object]:
+    settings: dict[str, object] = {
+        "interval_seconds": 0.5,
+        "cpu_percent_threshold": 85,
+        "memory_percent_threshold": 80,
+        "alert_cooldown_seconds": 30,
+    }
+    settings.update(monitor)
+    return {
+        "monitor": settings,
+        "daemon": {"state_dir": "state"},
+        "logging": {
+            "file": "logs/amphi.jsonl",
+            "audit_file": "logs/audit.jsonl",
+            "level": "INFO",
+            "max_bytes": 1024 * 1024,
+            "backup_count": 2,
+        },
+    }
+
+
+@pytest.fixture
+def config_file(tmp_path: Path) -> Path:
+    return write_config(tmp_path, base_config())
+
+
+@pytest.fixture
+def spawn_child() -> Iterator[Callable[..., subprocess.Popen[bytes]]]:
+    """Start dedicated sleeping child processes and always clean them up."""
+    children: list[subprocess.Popen[bytes]] = []
+
+    def _spawn(*extra_args: str) -> subprocess.Popen[bytes]:
+        proc = subprocess.Popen(
+            [CHILD_PYTHON, "-c", "import time; time.sleep(120)", *extra_args],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        children.append(proc)
+        # Wait until the process is visible with a stable identity.
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            try:
+                psutil.Process(proc.pid).create_time()
+                break
+            except psutil.Error:
+                time.sleep(0.05)
+        return proc
+
+    yield _spawn
+    for proc in children:
+        if proc.poll() is None:
+            try:
+                psutil.Process(proc.pid).resume()
+            except psutil.Error:
+                pass
+            proc.kill()
+        proc.wait(timeout=10)
+
+
+def is_suspended(pid: int) -> bool:
+    proc = psutil.Process(pid)
+    if sys.platform == "win32":
+        # psutil reports "stopped" on Windows when every thread is suspended.
+        return proc.status() == psutil.STATUS_STOPPED
+    return proc.status() in (psutil.STATUS_STOPPED, psutil.STATUS_TRACING_STOP)
+
+
+def wait_until(predicate: Callable[[], bool], timeout: float = 10.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.05)
+    return predicate()

@@ -19,9 +19,10 @@ import os
 import socket
 import uuid
 from datetime import datetime, timezone
+from io import TextIOWrapper
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import IO, Any
+from typing import Any
 
 from daemon.config import LoggingSettings
 from daemon.state import ensure_private_dir
@@ -65,7 +66,7 @@ class PrivateRotatingFileHandler(RotatingFileHandler):
     On Windows, files inherit the ACL of their directory; Amphi does not change it.
     """
 
-    def _open(self) -> IO[str]:
+    def _open(self) -> TextIOWrapper:
         stream = super()._open()
         if os.name != "nt":
             try:
@@ -86,9 +87,7 @@ class StrictRotatingFileHandler(PrivateRotatingFileHandler):
         raise
 
 
-def _handler(
-    path: Path, settings: LoggingSettings, *, strict: bool = False
-) -> logging.Handler:
+def _handler(path: Path, settings: LoggingSettings, *, strict: bool = False) -> logging.Handler:
     ensure_private_dir(path.parent)
     handler_class = StrictRotatingFileHandler if strict else PrivateRotatingFileHandler
     handler = handler_class(
@@ -144,12 +143,7 @@ def shutdown_logging() -> None:
     _close_handlers(logging.getLogger(AUDIT_LOGGER_NAME))
 
 
-def log_event(
-    logger: logging.Logger,
-    level: int,
-    message: str,
-    *,
-    exc_info: bool = False,
-    **fields: object,
-) -> None:
+def log_event(logger: logging.Logger, level: int, message: str, **fields: object) -> None:
+    """Log one structured event. Pass ``exc_info=True`` to attach the current exception."""
+    exc_info = bool(fields.pop("exc_info", False))
     logger.log(level, message, exc_info=exc_info, extra={"event_fields": fields})

@@ -35,13 +35,13 @@ class LinuxController:
         return read_identity(pid, self.policy)
 
     def suspend(self, identity: ProcessIdentity) -> None:
-        self._signal(identity, signal.SIGSTOP)
+        self._signal(identity, _signal_number("SIGSTOP", 19))
 
     def resume(self, identity: ProcessIdentity) -> None:
-        self._signal(identity, signal.SIGCONT)
+        self._signal(identity, _signal_number("SIGCONT", 18))
 
     def terminate(self, identity: ProcessIdentity) -> None:
-        self._signal(identity, signal.SIGKILL)
+        self._signal(identity, _signal_number("SIGKILL", 9))
 
     def _signal(self, identity: ProcessIdentity, sig: int) -> None:
         try:
@@ -68,3 +68,7 @@ class LinuxController:
             raise AccessDeniedError(f"access denied for process {identity.pid}") from exc
         except (psutil.NoSuchProcess, ProcessLookupError) as exc:
             raise ContainmentError(f"process {identity.pid} exited before the action") from exc
+
+
+def _signal_number(name: str, fallback: int) -> int:
+    return int(getattr(signal, name, fallback))

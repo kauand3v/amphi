@@ -48,7 +48,9 @@ class LoggingSettings:
     @property
     def audit_path(self) -> Path:
         """Containment audit log. Defaults to ``audit.jsonl`` beside the event log."""
-        return self.audit_file if self.audit_file is not None else self.file.with_name("audit.jsonl")
+        return (
+            self.audit_file if self.audit_file is not None else self.file.with_name("audit.jsonl")
+        )
 
 
 @dataclass(frozen=True)
@@ -121,7 +123,9 @@ def _monitor(value: Any) -> MonitorSettings:
         interval_seconds=_interval(data.get("interval_seconds", 2)),
         cpu_percent_threshold=_cpu_threshold(data.get("cpu_percent_threshold", 85)),
         memory_percent_threshold=_memory_threshold(data.get("memory_percent_threshold", 80)),
-        monitored_processes=_process_list(data.get("monitored_processes", []), "monitored_processes"),
+        monitored_processes=_process_list(
+            data.get("monitored_processes", []), "monitored_processes"
+        ),
         exclude_processes=_process_list(data.get("exclude_processes", []), "exclude_processes"),
         alert_cooldown_seconds=_non_negative(
             data.get("alert_cooldown_seconds", 30),
@@ -137,7 +141,9 @@ def _monitor(value: Any) -> MonitorSettings:
 def _daemon(value: Any, base: Path) -> DaemonSettings:
     data = _mapping(value, "daemon")
     _reject_unknown(data, {"state_dir"}, "daemon")
-    return DaemonSettings(state_dir=_path(data.get("state_dir", ".amphi"), "daemon.state_dir", base))
+    return DaemonSettings(
+        state_dir=_path(data.get("state_dir", ".amphi"), "daemon.state_dir", base)
+    )
 
 
 def _logging(value: Any, base: Path) -> LoggingSettings:

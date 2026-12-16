@@ -1,0 +1,91 @@
+"""Lock and PID-metadata behaviour, without starting a daemon."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+import psutil
+import pytest
+
+from daemon.state import (
+    DaemonLock,
+    DaemonLockError,
+    clear_metadata,
+    clear_stop_request,
+    read_metadata,
+    request_stop,
+    running_metadata,
+    same_process,
+    stale_metadata,
+    stop_requested,
+    write_metadata,
+)
+
+
+def test_lock_is_exclusive_and_released(tmp_path: Path) -> None:
+    first = DaemonLock(tmp_path / "amphi.lock")
+    first.acquire()
+    second = DaemonLock(tmp_path / "amphi.lock")
+    with pytest.raises(DaemonLockError):
+        second.acquire()
+    first.release()
+    second.acquire()
+    second.release()
+
+
+def test_metadata_roundtrip_identifies_current_process(tmp_path: Path) -> None:
+    me = psutil.Process()
+    write_metadata(tmp_path, pid=me.pid, create_time=me.create_time(), config_path=tmp_path / "c")
+    data = running_metadata(tmp_path)
+    assert data is not None and data["pid"] == os.getpid()
+    assert stale_metadata(tmp_path) is None
+    clear_metadata(tmp_path)
+    assert read_metadata(tmp_path) is None
+
+
+def test_metadata_with_wrong_create_time_is_stale(tmp_path: Path) -> None:
+    """Simulates PID reuse: same PID, different process start time."""
+    me = psutil.Process()
+    write_metadata(tmp_path, pid=me.pid, create_time=me.create_time() - 1000, config_path=tmp_path)
+    assert running_metadata(tmp_path) is None
+    assert stale_metadata(tmp_path) is not None
+
+
+def test_same_process_rejects_bad_pids() -> None:
+    assert not same_process(0, 0.0)
+    assert not same_process(-5, 0.0)
+
+
+@pytest.mark.parametrize("content", ["not json", "[]", '{"pid": "x", "create_time": 1}', "{}"])
+def test_corrupt_metadata_is_ignored(tmp_path: Path, content: str) -> None:
+    (tmp_path / "daemon.json").write_text(content, encoding="utf-8")
+    assert read_metadata(tmp_path) is None
+
+
+def test_metadata_write_replaces_planted_symlink(tmp_path: Path) -> None:
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep", encoding="utf-8")
+    try:
+        (tmp_path / "daemon.json").symlink_to(victim)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks unavailable for this user")
+    write_metadata(tmp_path, pid=1234, create_time=1.0, config_path=tmp_path)
+    assert victim.read_text(encoding="utf-8") == "keep"
+    assert json.loads((tmp_path / "daemon.json").read_text(encoding="utf-8"))["pid"] == 1234
+
+
+def test_stop_request_roundtrip(tmp_path: Path) -> None:
+    assert not stop_requested(tmp_path)
+    request_stop(tmp_path)
+    assert stop_requested(tmp_path)
+    clear_stop_request(tmp_path)
+    assert not stop_requested(tmp_path)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permissions")
+def test_state_dir_is_private_on_posix(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    request_stop(state)
+    assert (state.stat().st_mode & 0o777) == 0o700

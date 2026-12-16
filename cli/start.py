@@ -31,9 +31,7 @@ def start_daemon(config_path: Path, *, timeout: float = 15.0) -> tuple[int, floa
     config = load_config(config_path)
     existing = running_metadata(config.daemon.state_dir)
     if existing is not None:
-        raise DaemonControlError(
-            f"Amphi daemon is already running as PID {existing['pid']}"
-        )
+        raise DaemonControlError(f"Amphi daemon is already running as PID {existing['pid']}")
     state_dir = config.daemon.state_dir
     ensure_private_dir(state_dir)
     if stale_metadata(state_dir) is not None:
@@ -94,9 +92,7 @@ def stop_daemon(config_path: Path, *, timeout: float = 15.0) -> str:
             return "stopped"
         time.sleep(0.1)
     if same_process(pid, create_time):
-        raise DaemonControlError(
-            f"stop requested, but PID {pid} is still the same process"
-        )
+        raise DaemonControlError(f"stop requested, but PID {pid} is still the same process")
     return "stopped"
 
 
@@ -119,7 +115,8 @@ def describe_status(config: AmphiConfig) -> list[str]:
             f"interval_seconds: {monitor.interval_seconds:g}",
             f"cpu_percent_threshold: {_or_disabled(monitor.cpu_percent_threshold)}",
             f"memory_percent_threshold: {_or_disabled(monitor.memory_percent_threshold)}",
-            f"monitored_processes: {', '.join(monitor.monitored_processes) or '(all visible processes)'}",
+            "monitored_processes: "
+            + (", ".join(monitor.monitored_processes) or "(all visible processes)"),
             f"exclude_processes: {', '.join(monitor.exclude_processes) or '(none)'}",
             f"alert_cooldown_seconds: {monitor.alert_cooldown_seconds:g}",
             f"state_dir: {config.daemon.state_dir}",
@@ -165,4 +162,3 @@ def _tail(path: Path) -> str:
     except OSError:
         return ""
     return data[-500:]
-

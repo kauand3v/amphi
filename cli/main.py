@@ -98,7 +98,9 @@ def isolate(
 ) -> None:
     """Manually suspend, resume, or terminate one process. Every attempt is audited."""
     if action not in ACTIONS:
-        _fail(ValueError(f"unsupported action {action!r}; expected one of: kill, resume, suspend"), 1)
+        _fail(
+            ValueError(f"unsupported action {action!r}; expected one of: kill, resume, suspend"), 1
+        )
     try:
         loaded = load_config(resolve_config(config))
     except ConfigError as exc:

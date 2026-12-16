@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import ntpath
 import sys
+from typing import Any
 
 import psutil
 
@@ -160,15 +161,21 @@ if sys.platform == "win32":
             if status == STATUS_ACCESS_DENIED:
                 raise AccessDeniedError(f"access denied for process {pid}")
             if status & 0x80000000:
-                raise ContainmentError(f"{action} failed for process {pid}: NTSTATUS {status:#010x}")
+                raise ContainmentError(
+                    f"{action} failed for process {pid}: NTSTATUS {status:#010x}"
+                )
 
 
 class WindowsController:
+    policy: ProtectionPolicy
+    _api: Any  # _Win32, which only exists on Windows
+
     def __init__(self, policy: ProtectionPolicy) -> None:
-        if sys.platform != "win32":
-            raise ContainmentError("WindowsController is only available on Windows")
         self.policy = policy
-        self._api = _Win32()
+        if sys.platform == "win32":
+            self._api = _Win32()
+        else:
+            raise ContainmentError("WindowsController is only available on Windows")
 
     def read(self, pid: int) -> ProcessIdentity:
         return read_identity(pid, self.policy)
