@@ -1,0 +1,57 @@
+# Amphi security notes (Phase 0.5)
+
+Scope: the code on branch `recovery/amphi-phase-0.5`. Amphi is a single-host lab tool for one
+trusted administrator. It is not production-ready and must not be exposed to other users.
+
+## Trust model
+
+* The operator who runs `amphi` is trusted, and is limited only by OS permissions.
+* Anyone who can write to the state directory can stop monitoring (stop-request file) and
+  can plant PID metadata. Keep `daemon.state_dir` private to the operator.
+* There is no network listener, IPC endpoint or remote control of any kind.
+
+## What was fixed in the recovery
+
+| Audit ID | Issue | Fix | Test |
+|---|---|---|---|
+| S1 | No audit trail for suspend/kill | Separate JSONL audit log, written before and after every attempt; no action if the first write fails | `test_audit_records_contain_required_fields`, `test_no_action_without_audit_log`, `test_refusal_is_audited` |
+| S2 | The CLI could suspend the daemon | Daemon (PID + create_time from metadata), any `daemon.run` process, and the CLI with all its ancestors are refused | `test_daemon_self_protection`, `test_daemon_cannot_be_suspended_via_isolate`, `test_any_process_running_the_daemon_module_is_protected`, `test_cli_process_and_ancestors_are_protected` |
+| S3 | Protection relied on names only | Names are refusal-only; added executable-path list, Linux kernel-thread check, Windows service-account check | `test_protected_executable_from_config`, `test_windows_service_accounts_refused`, `test_linux_kernel_threads_refused` |
+| S4 | Windows PID-reuse race | One `OpenProcess` handle; creation time and image path read from it; action on the same handle | `test_pid_reuse_simulation_refuses_action` (on Windows), `test_name_mismatch_refuses_action` |
+| S7 | Kill without confirmation or reason | `--yes` or interactive confirm, `--reason`, `--dry-run` | `test_kill_requires_confirmation`, `test_kill_flags` |
+| S8 (part) | Symlink-following state writes; default umask | `mkstemp` + `os.replace`; new state/log dirs `0700`, files `0600` on POSIX | `test_metadata_write_replaces_planted_symlink` (POSIX), `test_state_dir_is_private_on_posix`, `test_log_files_are_private_on_posix` |
+
+## Remaining risks
+
+**Blockers before any shared, pilot or production use**
+
+1. No authorization beyond OS permissions, no least-privilege service account, no service
+   installers, no signed builds (audit S12).
+2. Logs and audit records are local, not tamper-evident and not forwarded. A local admin can
+   edit or delete them.
+3. Linux and the GitHub Actions matrix: see the recovery report for the Linux run; CI has not
+   run on GitHub because nothing has been pushed.
+
+**Acceptable Phase-0 limitations (documented, not fixed)**
+
+4. Suspension is not isolation: SIGSTOP / NtSuspendProcess can be undone by any process with
+   the same rights, children keep running, sockets stay open (S6).
+5. Polling monitor: processes shorter than `interval_seconds` are invisible; thresholds are
+   resource signals only.
+6. Linux without pidfd (kernel < 5.3) falls back to `psutil.send_signal`, which checks
+   creation time but leaves a small race.
+7. Protected identities for the daemon come from the configured state directory. A daemon
+   started with a different config is still refused through the `daemon.run` command-line
+   check, but that check can be defeated by a process that hides its command line.
+8. The built-in protected-name list is not exhaustive. Add database servers and other
+   critical workloads to `containment.protected_executables`.
+9. The Windows path uses the undocumented `NtSuspendProcess` / `NtResumeProcess` exports
+   (as psutil does).
+10. Windows log/state files inherit the parent folder's ACL; Amphi does not tighten it.
+11. Anyone who can write the state directory can stop the daemon (S8). Keep it private.
+12. Package names `cli` and `daemon` are generic top-level names and could clash with other
+    installed packages. Renaming to an `amphi` package is a Phase-1 task.
+
+## Reporting
+
+There is no security contact yet. Do not file sensitive reports in public issues.
