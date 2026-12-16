@@ -19,7 +19,7 @@ trusted administrator. It is not production-ready and must not be exposed to oth
 | S3 | Protection relied on names only | Names are refusal-only; added executable-path list, Linux kernel-thread check, Windows service-account check | `test_protected_executable_from_config`, `test_windows_service_accounts_refused`, `test_linux_kernel_threads_refused` |
 | S4 | Windows PID-reuse race | One `OpenProcess` handle; creation time and image path read from it; action on the same handle | `test_pid_reuse_simulation_refuses_action` (on Windows), `test_name_mismatch_refuses_action` |
 | S7 | Kill without confirmation or reason | `--yes` or interactive confirm, `--reason`, `--dry-run` | `test_kill_requires_confirmation`, `test_kill_flags` |
-| S8 (part) | Symlink-following state writes; default umask; lock file and daemon stderr log 0644 | `daemon/secure_fs.py`: files `0600` at creation with `O_NOFOLLOW`, owner check, tightening of loose existing files; dirs `0700`; unsafe existing dirs refused; Windows private DACL | `tests/test_permissions.py`, `scripts/cross_user_check.sh` (two real users) |
+| S8 (part) | Symlink-following state writes; default umask; lock file and daemon stderr log 0644 | `daemon/secure_fs.py`: files `0600` at creation with `O_NOFOLLOW`, owner check, tightening of loose existing files; dirs `0700`; unsafe existing dirs refused; Windows private DACL, and existing dirs or files granting other principals refused | `tests/test_permissions.py`, `scripts/cross_user_check.sh` (two real users) |
 
 ## Remaining risks
 
@@ -47,13 +47,19 @@ trusted administrator. It is not production-ready and must not be exposed to oth
    critical workloads to `containment.protected_executables`.
 9. The Windows path uses the undocumented `NtSuspendProcess` / `NtResumeProcess` exports
    (as psutil does).
-10. Windows: only directories Amphi creates get the private DACL. An existing directory you
-    point Amphi at keeps its ACL, and Administrators and SYSTEM keep access by design. No
-    cross-user test has run on Windows (only one user account was available).
+10. Windows: directories Amphi creates get the private DACL. An existing directory, or
+    existing file, whose ACL grants anyone other than the user, SYSTEM and Administrators
+    is refused (files would inherit it) and left unchanged. Administrators and SYSTEM keep
+    access by design. The DACL decides who else can read; the restricted-token test
+    (`test_state_files_are_denied_to_a_principal_without_the_user_sid`) checks this with a
+    real OS access check, but it is not a second account. A real two-account test exists
+    (`scripts/windows_cross_user_check.ps1`, CI job `cross-user-windows`) but has not run yet.
 11. Whoever can write the state directory can stop the daemon (S8). Amphi now refuses a
     group- or world-writable state directory, so on POSIX that is the owner and root.
-12. The real cross-user test (`scripts/cross_user_check.sh`) needs root to create users, so
-    it runs only in a disposable container or CI, not in the normal pytest run.
+12. The real cross-user tests (`scripts/cross_user_check.sh`,
+    `scripts/windows_cross_user_check.ps1`) need root or an elevated administrator to create
+    temporary users, so they run only in a disposable machine or CI, not in the normal
+    pytest run.
 13. Package names `cli` and `daemon` are generic top-level names and could clash with other
     installed packages. Renaming to an `amphi` package is a Phase-1 task.
 

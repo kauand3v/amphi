@@ -61,3 +61,18 @@ jobs:
           python-version: "3.12"
       - name: Two unprivileged users, checks run via runuser (root only for setup)
         run: sudo PYTHON="$(command -v python)" bash scripts/cross_user_check.sh
+
+  cross-user-windows:
+    name: real cross-user permission boundary (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Two temporary standard users (the runner's admin account only does setup)
+        shell: powershell
+        run: |
+          $python = (Get-Command python).Source
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows_cross_user_check.ps1 -Python $python
+          exit $LASTEXITCODE
