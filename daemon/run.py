@@ -15,13 +15,14 @@ from pathlib import Path
 
 import psutil
 
-from daemon.config import ConfigError, load_config
+from daemon.config import AmphiConfig, ConfigError, load_config
 from daemon.logging_utils import configure_logging, log_event, shutdown_logging
 from daemon.state import (
     DaemonLock,
     DaemonLockError,
     clear_metadata,
     clear_stop_request,
+    ensure_private_dir,
     request_stop,
     running_metadata,
     stop_requested,
@@ -33,7 +34,7 @@ from daemon.watchdog.monitor import ProcessMonitor
 def serve(config_path: Path) -> int:
     config = load_config(config_path)
     state_dir = config.daemon.state_dir
-    state_dir.mkdir(parents=True, exist_ok=True)
+    ensure_private_dir(state_dir)
     lock = DaemonLock(state_dir / "amphi.lock")
     lock.acquire()
     try:
@@ -42,7 +43,7 @@ def serve(config_path: Path) -> int:
         lock.release()
 
 
-def _serve_locked(config) -> int:
+def _serve_locked(config: AmphiConfig) -> int:
     state_dir = config.daemon.state_dir
     logger = configure_logging(config.logging)
     clear_stop_request(state_dir)
@@ -72,6 +73,7 @@ def _serve_locked(config) -> int:
             logger,
             logging.INFO,
             "daemon started",
+            stream="lifecycle",
             event="daemon_started",
             pid=me.pid,
             create_time=float(me.create_time()),
@@ -82,15 +84,38 @@ def _serve_locked(config) -> int:
             try:
                 monitor.scan_once()
             except Exception:
-                logger.exception("process scan failed")
+                log_event(
+                    logger,
+                    logging.ERROR,
+                    "process scan failed",
+                    exc_info=True,
+                    stream="error",
+                    event="internal_error",
+                    component="monitor",
+                )
             if _wait(state_dir, config.monitor.interval_seconds):
                 break
-        log_event(logger, logging.INFO, "daemon stopped", event="daemon_stopped", pid=me.pid)
+        log_event(
+            logger,
+            logging.INFO,
+            "daemon stopped",
+            stream="lifecycle",
+            event="daemon_stopped",
+            pid=me.pid,
+        )
         stopped = True
         return 0
     finally:
         if not stopped:
-            log_event(logger, logging.WARNING, "daemon stopping after an error", event="daemon_stopped")
+            log_event(
+                logger,
+                logging.ERROR,
+                "daemon stopping after an error",
+                exc_info=True,
+                stream="lifecycle",
+                event="daemon_failed",
+                pid=me.pid,
+            )
         clear_metadata(state_dir)
         clear_stop_request(state_dir)
         shutdown_logging()

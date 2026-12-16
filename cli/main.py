@@ -3,36 +3,44 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated, Optional
+from typing import Annotated, NoReturn, Optional
 
 import typer
 
+from cli.isolate import ACTIONS, isolate_process
+from cli.start import DaemonControlError, describe_status, start_daemon, stop_daemon
 from daemon.config import ConfigError, load_config
 from daemon.platform.base import ContainmentError
-from cli.isolate import isolate_process
-from cli.start import DaemonControlError, describe_status, start_daemon, stop_daemon
 
 app = typer.Typer(
     add_completion=False,
     no_args_is_help=True,
-    help="Local infrastructure monitor and manual process containment.",
+    help="Local process resource monitor with manual, audited process containment.",
 )
 
 ConfigOption = Annotated[
-    Optional[Path],
+    Optional[Path],  # noqa: UP045 - Typer needs Optional on Python 3.10
     typer.Option("--config", "-c", help="Path to amphi.yaml."),
 ]
 
 
 def resolve_config(explicit: Path | None) -> Path:
+    """Find the configuration file.
+
+    Order: ``--config``; ``./amphi.yaml``; ``./config/amphi.yaml``; the
+    ``config/amphi.yaml`` of the source checkout this CLI was installed from.
+    A missing file is an error: built-in defaults are never substituted silently.
+    """
     if explicit is not None:
         return explicit.expanduser().resolve()
-    local = Path.cwd() / "amphi.yaml"
-    if local.is_file():
-        return local.resolve()
-    packaged = Path(__file__).resolve().parents[1] / "config" / "amphi.yaml"
-    if packaged.is_file():
-        return packaged
+    candidates = (
+        Path.cwd() / "amphi.yaml",
+        Path.cwd() / "config" / "amphi.yaml",
+        Path(__file__).resolve().parents[1] / "config" / "amphi.yaml",
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate.resolve()
     raise ConfigError("amphi.yaml was not found. Pass --config or create amphi.yaml.")
 
 
@@ -75,18 +83,41 @@ def isolate(
     action: str = typer.Option(
         "suspend",
         "--action",
-        help="suspend, resume, or kill. kill terminates the process.",
+        help="suspend, resume, or kill. kill terminates the process and needs confirmation.",
     ),
+    reason: str = typer.Option(
+        "manual operator action",
+        "--reason",
+        help="Why this action is taken. Recorded in the audit log.",
+    ),
+    yes: bool = typer.Option(False, "--yes", help="Confirm a kill without prompting."),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="Validate and audit the request without acting."
+    ),
+    config: ConfigOption = None,
 ) -> None:
-    """Manually suspend, resume, or terminate one process."""
+    """Manually suspend, resume, or terminate one process. Every attempt is audited."""
+    if action not in ACTIONS:
+        _fail(ValueError(f"unsupported action {action!r}; expected one of: kill, resume, suspend"), 1)
     try:
-        identity = isolate_process(pid, action)
+        loaded = load_config(resolve_config(config))
+    except ConfigError as exc:
+        _fail(exc)
+    if action == "kill" and not dry_run and not yes:
+        if not typer.confirm(f"Terminate PID {pid}? This cannot be undone.", default=False):
+            _fail(ValueError("kill not confirmed; nothing was done (use --yes to confirm)"), 1)
+    try:
+        result = isolate_process(pid, action, config=loaded, reason=reason, dry_run=dry_run)
     except (ContainmentError, ValueError) as exc:
         _fail(exc, code=1)
-    typer.echo(f"{action} applied to PID {identity.pid} ({identity.name})")
+    verb = "validated (dry run, not performed)" if result.dry_run else "applied"
+    typer.echo(
+        f"{action} {verb} for PID {result.identity.pid} ({result.identity.name}); "
+        f"audit action_id {result.action_id}"
+    )
 
 
-def _fail(exc: BaseException, code: int = 2) -> None:
+def _fail(exc: BaseException, code: int = 2) -> NoReturn:
     if isinstance(exc, ConfigError):
         code = 2
     typer.echo(f"error: {exc}", err=True)

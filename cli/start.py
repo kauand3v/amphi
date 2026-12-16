@@ -8,8 +8,18 @@ import sys
 import time
 from pathlib import Path
 
+import psutil
+
 from daemon.config import AmphiConfig, load_config
-from daemon.state import request_stop, running_metadata, same_process
+from daemon.state import (
+    clear_metadata,
+    clear_stop_request,
+    ensure_private_dir,
+    request_stop,
+    running_metadata,
+    same_process,
+    stale_metadata,
+)
 
 
 class DaemonControlError(RuntimeError):
@@ -24,37 +34,46 @@ def start_daemon(config_path: Path, *, timeout: float = 15.0) -> tuple[int, floa
         raise DaemonControlError(
             f"Amphi daemon is already running as PID {existing['pid']}"
         )
-    config.daemon.state_dir.mkdir(parents=True, exist_ok=True)
-    error_log = config.daemon.state_dir / "daemon.err.log"
+    state_dir = config.daemon.state_dir
+    ensure_private_dir(state_dir)
+    if stale_metadata(state_dir) is not None:
+        # Left by a daemon that crashed or was killed; its PID is not running.
+        clear_metadata(state_dir)
+    clear_stop_request(state_dir)
+    error_log = state_dir / "daemon.err.log"
+    _rotate_if_large(error_log, config.logging.max_bytes)
     command = [sys.executable, "-m", "daemon.run", "--config", str(config.source_path)]
-    env = os.environ.copy()
-    root = str(Path(__file__).resolve().parents[1])
-    env["PYTHONPATH"] = root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-    popen_kwargs: dict[str, object] = {
-        "stdin": subprocess.DEVNULL,
-        "close_fds": True,
-        "env": env,
-    }
-    if os.name == "nt":
-        popen_kwargs["creationflags"] = (
-            subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-        )
-    else:
-        popen_kwargs["start_new_session"] = True
     with error_log.open("ab") as err:
-        process = subprocess.Popen(command, stdout=err, stderr=err, **popen_kwargs)
+        if sys.platform == "win32":
+            process = subprocess.Popen(
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=err,
+                stderr=err,
+                close_fds=True,
+                creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP,
+            )
+        else:
+            process = subprocess.Popen(
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=err,
+                stderr=err,
+                close_fds=True,
+                start_new_session=True,
+            )
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if process.poll() is not None:
             detail = _tail(error_log)
             raise DaemonControlError(f"daemon exited during startup: {detail}".rstrip())
-        metadata = running_metadata(config.daemon.state_dir)
-        if metadata is not None and int(metadata["pid"]) == process.pid:
-            return process.pid, float(metadata["create_time"])
+        metadata = running_metadata(state_dir)
+        if metadata is not None and _started_by(int(metadata["pid"]), process.pid):
+            return int(metadata["pid"]), float(metadata["create_time"])
         time.sleep(0.1)
     process_still_alive = process.poll() is None
     if process_still_alive:
-        request_stop(config.daemon.state_dir)
+        request_stop(state_dir)
     raise DaemonControlError("timed out waiting for the daemon to publish its PID metadata")
 
 
@@ -83,9 +102,12 @@ def stop_daemon(config_path: Path, *, timeout: float = 15.0) -> str:
 
 def describe_status(config: AmphiConfig) -> list[str]:
     running = running_metadata(config.daemon.state_dir)
+    daemon_state = "running" if running else "stopped"
+    if running is None and stale_metadata(config.daemon.state_dir) is not None:
+        daemon_state = "stopped (stale PID metadata present; it is cleared on next start)"
     lines = [
         f"config: {config.source_path}",
-        f"daemon: {'running' if running else 'stopped'}",
+        f"daemon: {daemon_state}",
     ]
     if running:
         lines.append(f"daemon_pid: {running['pid']}")
@@ -102,6 +124,7 @@ def describe_status(config: AmphiConfig) -> list[str]:
             f"alert_cooldown_seconds: {monitor.alert_cooldown_seconds:g}",
             f"state_dir: {config.daemon.state_dir}",
             f"log_file: {config.logging.file}",
+            f"audit_file: {config.logging.audit_path}",
             f"log_level: {config.logging.level}",
         ]
     )
@@ -110,6 +133,30 @@ def describe_status(config: AmphiConfig) -> list[str]:
 
 def _or_disabled(value: float | None) -> str:
     return "disabled" if value is None else f"{value:g}"
+
+
+def _started_by(daemon_pid: int, launched_pid: int) -> bool:
+    """True if the daemon is the launched process or one of its descendants.
+
+    On Windows, a virtual environment's ``python.exe`` is a launcher that runs
+    the real interpreter as a child process, so the daemon PID can differ from
+    the PID returned by ``Popen``.
+    """
+    if daemon_pid == launched_pid:
+        return True
+    try:
+        return any(parent.pid == launched_pid for parent in psutil.Process(daemon_pid).parents())
+    except psutil.Error:
+        return False
+
+
+def _rotate_if_large(path: Path, max_bytes: int) -> None:
+    """Keep one previous daemon stderr log once the current one exceeds ``max_bytes``."""
+    try:
+        if path.stat().st_size > max_bytes:
+            os.replace(path, path.with_name(path.name + ".1"))
+    except FileNotFoundError:
+        return
 
 
 def _tail(path: Path) -> str:

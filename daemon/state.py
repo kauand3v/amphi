@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 import math
 import os
+import sys
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,20 +28,52 @@ class DaemonLockError(RuntimeError):
     """The daemon lock is already held."""
 
 
+def ensure_private_dir(path: Path) -> None:
+    """Create ``path`` (and parents). On POSIX a newly created leaf is owner-only (0700).
+
+    An existing directory keeps its permissions: Amphi does not chmod paths it
+    did not create.
+    """
+    existed = path.is_dir()
+    path.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt" and not existed:
+        os.chmod(path, 0o700)
+
+
+def _write_private_text(target: Path, text: str) -> None:
+    """Write ``text`` to ``target`` atomically without following a planted symlink.
+
+    A uniquely named temporary file is created in the same directory with
+    O_EXCL (``mkstemp``), then renamed over ``target``. ``os.replace`` swaps the
+    directory entry, so an existing symlink at ``target`` is replaced, not followed.
+    """
+    fd, temporary = tempfile.mkstemp(dir=target.parent, prefix=target.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        os.replace(temporary, target)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+        raise
+
+
 @dataclass
 class DaemonLock:
     path: Path
     _handle: IO[bytes] | None = None
 
     def acquire(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        ensure_private_dir(self.path.parent)
         handle = open(self.path, "a+b")  # noqa: SIM115
         try:
             if handle.seek(0, os.SEEK_END) == 0:
                 handle.write(b"\0")
                 handle.flush()
             handle.seek(0)
-            if os.name == "nt":
+            if sys.platform == "win32":
                 import msvcrt
 
                 msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
@@ -57,7 +91,7 @@ class DaemonLock:
         if handle is None:
             return
         try:
-            if os.name == "nt":
+            if sys.platform == "win32":
                 import msvcrt
 
                 handle.seek(0)
@@ -80,7 +114,7 @@ def stop_path(state_dir: Path) -> Path:
 
 
 def write_metadata(state_dir: Path, *, pid: int, create_time: float, config_path: Path) -> Path:
-    state_dir.mkdir(parents=True, exist_ok=True)
+    ensure_private_dir(state_dir)
     payload = {
         "pid": pid,
         "create_time": create_time,
@@ -88,9 +122,7 @@ def write_metadata(state_dir: Path, *, pid: int, create_time: float, config_path
         "started_at": datetime.now(timezone.utc).isoformat(),
     }
     target = metadata_path(state_dir)
-    temporary = target.with_suffix(".json.tmp")
-    temporary.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
-    os.replace(temporary, target)
+    _write_private_text(target, json.dumps(payload, separators=(",", ":")))
     return target
 
 
@@ -143,9 +175,17 @@ def running_metadata(state_dir: Path) -> dict[str, Any] | None:
     return data
 
 
+def stale_metadata(state_dir: Path) -> dict[str, Any] | None:
+    """Return metadata left by a daemon that is no longer running, if any."""
+    data = read_metadata(state_dir)
+    if data is None or same_process(int(data["pid"]), float(data["create_time"])):
+        return None
+    return data
+
+
 def request_stop(state_dir: Path) -> None:
-    state_dir.mkdir(parents=True, exist_ok=True)
-    stop_path(state_dir).write_text("stop\n", encoding="utf-8")
+    ensure_private_dir(state_dir)
+    _write_private_text(stop_path(state_dir), "stop\n")
 
 
 def stop_requested(state_dir: Path) -> bool:

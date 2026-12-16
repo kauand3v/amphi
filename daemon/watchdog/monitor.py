@@ -68,7 +68,7 @@ class ProcessMonitor:
             log_event(
                 self.logger,
                 logging.WARNING,
-                "resource threshold exceeded",
+                "resource threshold exceeded (a resource signal, not a malware verdict)",
                 **event,
             )
             events.append(event)
@@ -138,7 +138,8 @@ class ProcessMonitor:
 
     def _event(self, snapshot: ProcessSnapshot, reasons: list[str]) -> dict[str, object]:
         return {
-            "event": "threat_detected",
+            "stream": "monitoring",
+            "event": "resource_threshold_exceeded",
             "category": "resource_anomaly",
             "platform": snapshot.platform,
             "pid": snapshot.pid,

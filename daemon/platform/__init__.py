@@ -3,26 +3,43 @@
 from __future__ import annotations
 
 import sys
+from typing import Protocol
 
-from daemon.platform.base import ContainmentError, ProcessIdentity, ProtectedProcessError
+from daemon.platform.base import (
+    AccessDeniedError,
+    ContainmentError,
+    ProcessIdentity,
+    ProtectedProcessError,
+    ProtectionPolicy,
+)
 
 
-def get_controller():
+class Controller(Protocol):
+    def read(self, pid: int) -> ProcessIdentity: ...
+    def suspend(self, identity: ProcessIdentity) -> None: ...
+    def resume(self, identity: ProcessIdentity) -> None: ...
+    def terminate(self, identity: ProcessIdentity) -> None: ...
+
+
+def get_controller(policy: ProtectionPolicy) -> Controller:
     """Return the controller for the host operating system."""
     if sys.platform == "win32":
         from daemon.platform.windows import WindowsController
 
-        return WindowsController()
+        return WindowsController(policy)
     if sys.platform.startswith("linux"):
         from daemon.platform.linux import LinuxController
 
-        return LinuxController()
-    raise ContainmentError(f"unsupported platform: {sys.platform}")
+        return LinuxController(policy)
+    raise ContainmentError(f"containment is not supported on {sys.platform}")
 
 
 __all__ = [
+    "AccessDeniedError",
     "ContainmentError",
+    "Controller",
     "ProcessIdentity",
     "ProtectedProcessError",
+    "ProtectionPolicy",
     "get_controller",
 ]
