@@ -70,7 +70,10 @@ def test_metadata_write_replaces_planted_symlink(tmp_path: Path) -> None:
     try:
         (tmp_path / "daemon.json").symlink_to(victim)
     except (OSError, NotImplementedError):
-        pytest.skip("symlinks unavailable for this user")
+        pytest.skip(
+            "creating symlinks needs SeCreateSymbolicLinkPrivilege (admin or Developer Mode) "
+            "on Windows, which this user does not have"
+        )
     write_metadata(tmp_path, pid=1234, create_time=1.0, config_path=tmp_path)
     assert victim.read_text(encoding="utf-8") == "keep"
     assert json.loads((tmp_path / "daemon.json").read_text(encoding="utf-8"))["pid"] == 1234

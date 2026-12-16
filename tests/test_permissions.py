@@ -1,0 +1,251 @@
+"""Least-privilege permissions for state, lock and log files.
+
+POSIX tests check real mode bits and real symlinks. Windows tests check the
+real DACL with icacls and a real directory junction. Each group is skipped on
+the other platform because the permission model is different there.
+"""
+
+from __future__ import annotations
+
+import os
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from cli.isolate import isolate_process
+from cli.start import start_daemon, stop_daemon
+from daemon.config import load_config
+from daemon.secure_fs import InsecurePathError, ensure_private_dir, open_private_file
+from daemon.state import DaemonLock
+
+POSIX_ONLY = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="POSIX mode bits and O_NOFOLLOW do not apply on Windows; Windows ACL tests cover it",
+)
+WINDOWS_ONLY = pytest.mark.skipif(
+    sys.platform != "win32", reason="Windows DACL semantics; POSIX mode tests cover other systems"
+)
+
+
+def mode(path: Path) -> int:
+    return stat.S_IMODE(os.lstat(path).st_mode)
+
+
+# --- POSIX ---------------------------------------------------------------------
+
+
+@POSIX_ONLY
+@pytest.mark.slow
+def test_real_daemon_state_and_log_modes(config_file: Path) -> None:
+    config = load_config(config_file)
+    state = config.daemon.state_dir
+    start_daemon(config_file)
+    try:
+        assert mode(state) == 0o700
+        assert mode(state / "daemon.json") == 0o600
+        assert mode(state / "amphi.lock") == 0o600
+        assert mode(state / "daemon.err.log") == 0o600
+        assert mode(config.logging.file.parent) == 0o700
+        assert mode(config.logging.file) == 0o600
+    finally:
+        stop_daemon(config_file)
+    assert mode(state / "amphi.lock") == 0o600
+    assert mode(state / "daemon.err.log") == 0o600
+
+
+@POSIX_ONLY
+def test_modes_do_not_depend_on_umask(tmp_path: Path) -> None:
+    old = os.umask(0)
+    try:
+        ensure_private_dir(tmp_path / "state")
+        os.close(open_private_file(tmp_path / "state" / "f", os.O_WRONLY))
+    finally:
+        os.umask(old)
+    assert mode(tmp_path / "state") == 0o700
+    assert mode(tmp_path / "state" / "f") == 0o600
+
+
+@POSIX_ONLY
+def test_existing_insecure_file_is_tightened(tmp_path: Path) -> None:
+    lock = tmp_path / "amphi.lock"
+    lock.write_bytes(b"\0")
+    os.chmod(lock, 0o666)
+    DaemonLock(lock).acquire()
+    assert mode(lock) == 0o600
+
+
+@POSIX_ONLY
+@pytest.mark.parametrize("name", ["amphi.lock", "daemon.err.log", "amphi.jsonl"])
+def test_symlink_at_state_file_is_refused(tmp_path: Path, name: str) -> None:
+    victim = tmp_path / "victim"
+    victim.write_text("untouched", encoding="utf-8")
+    os.chmod(victim, 0o644)
+    (tmp_path / name).symlink_to(victim)
+    with pytest.raises(InsecurePathError, match="symbolic link"):
+        open_private_file(tmp_path / name, os.O_WRONLY | os.O_APPEND)
+    assert victim.read_text(encoding="utf-8") == "untouched"
+    assert mode(victim) == 0o644
+
+
+@POSIX_ONLY
+def test_symlinked_state_dir_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "real").mkdir(mode=0o700)
+    (tmp_path / "state").symlink_to(tmp_path / "real")
+    with pytest.raises(InsecurePathError, match="symbolic link"):
+        ensure_private_dir(tmp_path / "state")
+
+
+@POSIX_ONLY
+@pytest.mark.parametrize("bits", [0o777, 0o770, 0o1777])
+def test_group_or_world_writable_dir_is_refused(tmp_path: Path, bits: int) -> None:
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    os.chmod(shared, bits)
+    with pytest.raises(InsecurePathError, match="writable by group or others"):
+        ensure_private_dir(shared)
+    assert mode(shared) == bits  # not silently changed
+
+
+@POSIX_ONLY
+def test_existing_readonly_shared_dir_is_accepted_unchanged(tmp_path: Path) -> None:
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    os.chmod(logs, 0o755)
+    ensure_private_dir(logs)
+    assert mode(logs) == 0o755
+    os.close(open_private_file(logs / "amphi.jsonl", os.O_WRONLY))
+    assert mode(logs / "amphi.jsonl") == 0o600
+
+
+@POSIX_ONLY
+@pytest.mark.skipif(
+    sys.platform != "win32" and os.geteuid() != 0,
+    reason="creating a file owned by another user needs root",
+)
+def test_file_owned_by_another_user_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "amphi.lock"
+    path.write_bytes(b"\0")
+    os.chown(path, 65534, 65534)
+    with pytest.raises(InsecurePathError, match="owned by uid"):
+        open_private_file(path, os.O_RDWR)
+
+
+@POSIX_ONLY
+def test_audit_log_is_private(spawn_child, config_file: Path) -> None:
+    config = load_config(config_file)
+    child = spawn_child()
+    isolate_process(child.pid, "suspend", config=config, reason="t", dry_run=True)
+    assert mode(config.logging.audit_path) == 0o600
+
+
+# --- Windows -------------------------------------------------------------------
+
+# Principals allowed on Amphi's private directories and files: the current user,
+# SYSTEM, Administrators and OWNER RIGHTS (S-1-3-4, i.e. the owner, who is the
+# current user). Compared by SID so the test works on localized Windows.
+SYSTEM_SID = "S-1-5-18"
+ADMINISTRATORS_SID = "S-1-5-32-544"
+OWNER_RIGHTS_SID = "S-1-3-4"
+BROAD_SIDS = {"S-1-1-0", "S-1-5-32-545", "S-1-5-11", "S-1-5-4", "S-1-2-0"}
+
+
+def acl(path: Path) -> tuple[bool, set[str]]:
+    """(inheritance protected, set of SIDs with an allow ACE) via Get-Acl."""
+    script = (
+        f"$a = Get-Acl -LiteralPath '{path}'; "
+        "$a.AreAccessRulesProtected; "
+        "$a.Access | ForEach-Object { "
+        "$_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value }"
+    )
+    out = subprocess.run(
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    return out[0] == "True", set(out[1:])
+
+
+def allowed_sids() -> set[str]:
+    from daemon.secure_fs import current_user_sid
+
+    return {current_user_sid(), SYSTEM_SID, ADMINISTRATORS_SID, OWNER_RIGHTS_SID}
+
+
+def icacls(path: Path) -> str:
+    out = subprocess.run(["icacls", str(path)], capture_output=True, text=True, check=True)
+    return out.stdout
+
+
+@WINDOWS_ONLY
+def test_new_dir_gets_private_dacl(tmp_path: Path) -> None:
+    from daemon.secure_fs import current_user_sid
+
+    state = tmp_path / "state"
+    ensure_private_dir(state)
+    protected, sids = acl(state)
+    assert protected, "inherited ACEs from the parent must be removed"
+    assert sids <= allowed_sids(), sids
+    assert {current_user_sid(), SYSTEM_SID, ADMINISTRATORS_SID} <= sids
+    assert not sids & BROAD_SIDS
+
+
+@WINDOWS_ONLY
+@pytest.mark.slow
+def test_real_daemon_files_inherit_private_dacl(config_file: Path) -> None:
+    config = load_config(config_file)
+    start_daemon(config_file)
+    try:
+        files = [
+            config.daemon.state_dir / "daemon.json",
+            config.daemon.state_dir / "amphi.lock",
+            config.daemon.state_dir / "daemon.err.log",
+            config.logging.file,
+        ]
+        for path in files:
+            _protected, sids = acl(path)
+            assert sids <= allowed_sids(), (path, sids)
+            assert not sids & BROAD_SIDS, (path, sids)
+    finally:
+        stop_daemon(config_file)
+
+
+@WINDOWS_ONLY
+def test_existing_dir_acl_is_not_changed(tmp_path: Path) -> None:
+    existing = tmp_path / "existing"
+    existing.mkdir()
+    before = icacls(existing)
+    ensure_private_dir(existing)
+    assert icacls(existing) == before
+
+
+@WINDOWS_ONLY
+def test_junction_state_dir_is_refused(tmp_path: Path) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    link = tmp_path / "state"
+    subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True
+    )
+    with pytest.raises(InsecurePathError):
+        ensure_private_dir(link)
+
+
+@POSIX_ONLY
+@pytest.mark.skipif(
+    sys.platform != "win32" and os.geteuid() == 0,
+    reason="root bypasses file permission checks, so the denial cannot be observed",
+)
+def test_unreadable_metadata_is_an_error_not_stopped(tmp_path: Path) -> None:
+    from daemon.state import read_metadata, write_metadata
+
+    write_metadata(tmp_path, pid=os.getpid(), create_time=1.0, config_path=tmp_path)
+    os.chmod(tmp_path / "daemon.json", 0)
+    try:
+        with pytest.raises(PermissionError):
+            read_metadata(tmp_path)
+    finally:
+        os.chmod(tmp_path / "daemon.json", 0o600)
