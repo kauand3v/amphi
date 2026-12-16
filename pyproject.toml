@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "amphi-agent"
+version = "0.1.0.dev0"
+description = "Local process resource monitor with manual, audited process containment (Phase 0 MVP)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "psutil>=5.9",
+    "PyYAML>=6.0",
+    "typer>=0.12",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+    "mypy>=1.10",
+    "types-PyYAML",
+    "types-psutil",
+]
+
+[project.scripts]
+amphi = "cli.main:main"
+
+[tool.setuptools.packages.find]
+include = ["cli*", "daemon*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = [
+    "linux: requires Linux",
+    "windows: requires Windows",
+    "slow: starts real daemon processes",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I", "UP", "S"]
+ignore = ["S603"]  # subprocess with a fixed argv built from sys.executable
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S108", "S110", "S311", "S607"]
+
+[tool.mypy]
+python_version = "3.10"
+files = ["cli", "daemon"]
+check_untyped_defs = true
+disallow_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true

@@ -1,0 +1,32 @@
+# Amphi default configuration (Phase 0 MVP).
+#
+# Relative paths are resolved against the directory of this file, so the
+# defaults below place state and logs in the repository root (.amphi/, logs/).
+# Unknown keys and invalid values are rejected at startup.
+
+monitor:
+  interval_seconds: 2            # 0.5 - 3600
+  cpu_percent_threshold: 85      # per-process CPU %; can exceed 100 on multi-core. null disables
+  memory_percent_threshold: 80   # percent of physical memory, 0 - 100. null disables
+  monitored_processes: []        # names or PIDs; empty = every visible process
+  exclude_processes: []          # names or PIDs never reported
+  alert_cooldown_seconds: 30     # per process + reasons
+  collect_open_files_on_alert: true
+
+daemon:
+  state_dir: ../.amphi           # lock, PID metadata, stop request, daemon stderr
+
+logging:
+  file: ../logs/amphi.jsonl        # monitoring, lifecycle and internal-error events
+  audit_file: ../logs/audit.jsonl  # containment audit records (separate file)
+  level: INFO
+  max_bytes: 10485760              # rotate at 10 MiB
+  backup_count: 5
+
+containment:
+  # Manual containment always refuses: PID 1 / PID 2 (Linux), PIDs 0-4 and
+  # SYSTEM / LOCAL SERVICE / NETWORK SERVICE processes (Windows), the Amphi
+  # daemon, the CLI and its parent processes, and a built-in list of critical
+  # process names. Add more here.
+  protected_names: []          # extra process names (refusal-only)
+  protected_executables: []    # absolute executable paths

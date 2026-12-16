@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -42,6 +43,20 @@ class LoggingSettings:
     level: str
     max_bytes: int = DEFAULT_MAX_BYTES
     backup_count: int = DEFAULT_BACKUP_COUNT
+    audit_file: Path | None = None
+
+    @property
+    def audit_path(self) -> Path:
+        """Containment audit log. Defaults to ``audit.jsonl`` beside the event log."""
+        return self.audit_file if self.audit_file is not None else self.file.with_name("audit.jsonl")
+
+
+@dataclass(frozen=True)
+class ContainmentSettings:
+    """Extra protection for manual containment. Built-in protections always apply."""
+
+    protected_names: tuple[str, ...] = ()
+    protected_executables: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -50,6 +65,7 @@ class AmphiConfig:
     daemon: DaemonSettings
     logging: LoggingSettings
     source_path: Path
+    containment: ContainmentSettings = ContainmentSettings()
 
 
 def load_config(path: str | Path) -> AmphiConfig:
@@ -66,7 +82,7 @@ def load_config(path: str | Path) -> AmphiConfig:
     if not isinstance(raw, dict):
         raise ConfigError("configuration root must be a mapping")
 
-    unknown = set(raw) - {"monitor", "daemon", "logging"}
+    unknown = set(raw) - {"monitor", "daemon", "logging", "containment"}
     if unknown:
         names = ", ".join(sorted(unknown))
         raise ConfigError(f"unknown configuration section: {names}")
@@ -77,6 +93,7 @@ def load_config(path: str | Path) -> AmphiConfig:
         daemon=_daemon(raw.get("daemon", {}), base),
         logging=_logging(raw.get("logging", {}), base),
         source_path=source.resolve(),
+        containment=_containment(raw.get("containment", {})),
     )
 
 
@@ -125,7 +142,7 @@ def _daemon(value: Any, base: Path) -> DaemonSettings:
 
 def _logging(value: Any, base: Path) -> LoggingSettings:
     data = _mapping(value, "logging")
-    allowed = {"file", "level", "max_bytes", "backup_count"}
+    allowed = {"file", "audit_file", "level", "max_bytes", "backup_count"}
     _reject_unknown(data, allowed, "logging")
     level = str(data.get("level", "INFO")).upper()
     if level not in LOG_LEVELS:
@@ -136,12 +153,48 @@ def _logging(value: Any, base: Path) -> LoggingSettings:
         raise ConfigError("logging.max_bytes must be an integer of at least 1024")
     if isinstance(backup_count, bool) or not isinstance(backup_count, int) or backup_count < 1:
         raise ConfigError("logging.backup_count must be an integer of at least 1")
+    file = _path(data.get("file", "logs/amphi.jsonl"), "logging.file", base)
+    audit_file = None
+    if "audit_file" in data:
+        audit_file = _path(data["audit_file"], "logging.audit_file", base)
+        if audit_file == file:
+            raise ConfigError("logging.audit_file must differ from logging.file")
     return LoggingSettings(
-        file=_path(data.get("file", "logs/amphi.jsonl"), "logging.file", base),
+        file=file,
         level=level,
         max_bytes=max_bytes,
         backup_count=backup_count,
+        audit_file=audit_file,
     )
+
+
+def _containment(value: Any) -> ContainmentSettings:
+    data = _mapping(value, "containment")
+    _reject_unknown(data, {"protected_names", "protected_executables"}, "containment")
+    names = _process_list(data.get("protected_names", []), "containment.protected_names")
+    executables: list[str] = []
+    raw_exes = data.get("protected_executables", [])
+    if raw_exes is None:
+        raw_exes = []
+    if not isinstance(raw_exes, list):
+        raise ConfigError("containment.protected_executables must be a list")
+    for item in raw_exes:
+        if not isinstance(item, str) or not item.strip() or "\x00" in item:
+            raise ConfigError("containment.protected_executables entries must be path strings")
+        if not os.path.isabs(os.path.expanduser(item)):
+            raise ConfigError(
+                f"containment.protected_executables entries must be absolute paths: {item!r}"
+            )
+        executables.append(normalize_executable(os.path.expanduser(item)))
+    return ContainmentSettings(
+        protected_names=tuple(name.lower() for name in names),
+        protected_executables=tuple(executables),
+    )
+
+
+def normalize_executable(path: str) -> str:
+    """Normalize an executable path for comparison on the host OS."""
+    return os.path.normcase(os.path.normpath(path))
 
 
 def _reject_unknown(data: dict[str, Any], allowed: set[str], section: str) -> None:
