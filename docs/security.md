@@ -29,8 +29,8 @@ trusted administrator. It is not production-ready and must not be exposed to oth
    installers, no signed builds (audit S12).
 2. Logs and audit records are local, not tamper-evident and not forwarded. A local admin can
    edit or delete them.
-3. Linux and the GitHub Actions matrix: see the recovery report for the Linux run; CI has not
-   run on GitHub because nothing has been pushed.
+3. The GitHub Actions matrix has not run, because nothing has been pushed. Linux was tested
+   only in a container; Windows only on one Windows 11 PC. Neither on a real fleet host.
 
 **Acceptable Phase-0 limitations (documented, not fixed)**
 
@@ -49,7 +49,10 @@ trusted administrator. It is not production-ready and must not be exposed to oth
    (as psutil does).
 10. Windows log/state files inherit the parent folder's ACL; Amphi does not tighten it.
 11. Anyone who can write the state directory can stop the daemon (S8). Keep it private.
-12. Package names `cli` and `daemon` are generic top-level names and could clash with other
+12. The access-denied test simulates the OS error; no test crosses a real permission
+    boundary. The lock file and `daemon.err.log` inside the state directory are created with
+    the default umask (the directory itself is 0700).
+13. Package names `cli` and `daemon` are generic top-level names and could clash with other
     installed packages. Renaming to an `amphi` package is a Phase-1 task.
 
 ## Reporting

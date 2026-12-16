@@ -78,3 +78,15 @@ install, usage, configuration and layout sections were replaced with pointers to
   `git status`, staged/unstaged patches and untracked lists, and `SHA256SUMS` (all verify).
 * Local archive branches (not pushed): `archive/amphi-observe-only` (B's working copy,
   verbatim) and `archive/copilot-foundation-wip` (C's uncommitted work on top of `db89e88`).
+
+## Test results (commit `538ef20`)
+
+| Platform | pytest | Ruff | Mypy |
+|---|---|---|---|
+| Windows 11 Pro (local PC), Python 3.10.20, 3.11.15, 3.12.13, 3.13.5 | 95 passed, 0 failed, 4 skipped (POSIX permissions ×2, symlink not permitted, zombie test) | clean | clean (`--platform win32` and `--platform linux`) |
+| Linux (cloud container), Python 3.10–3.13, root and non-root | 99 passed, 0 failed, 0 skipped | clean | clean (`--platform linux`) |
+| Fresh clone on Windows (`git clone`, `pip install -e .[dev]`, default config) | start, duplicate start refused (exit 2), status, stop all as expected | | |
+
+The first Linux run (commit `07cf113`) had 2 failures: a stopped daemon left as an unreaped
+zombie was treated as still running, so `stop` timed out in long-lived parents. Fixed in
+`538ef20`, which also stops the daemon reporting its own CPU use.

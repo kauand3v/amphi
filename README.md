@@ -14,21 +14,21 @@ containment**. It is a Phase-0 MVP: a single-host lab tool for one trusted admin
 
 ## Status
 
-Verified on 16 Dec 2026. "Tested" means the automated suite in `tests/` passed on that platform.
+Verified on 16 Dec 2026 at commit `538ef20`. "Tested" means the automated suite in `tests/` passed on that platform. Linux runs were in a container, not on a real server.
 
 | Feature | Status | Windows 11 (local) | Linux | Notes |
 |---|---|---|---|---|
-| CLI `start` / `stop` / `status` / `isolate` | Implemented | Tested | See [Testing](#testing) | Typer; `amphi` entry point |
-| Detached daemon, duplicate-instance lock, PID + create-time metadata, stale-state cleanup, graceful stop | Implemented | Tested | See [Testing](#testing) | Stop is a stop-request file in the state directory |
-| Strict YAML configuration (unknown keys and bad values rejected) | Implemented | Tested | See [Testing](#testing) | One schema, `daemon/config.py` |
-| Per-process CPU and memory thresholds, CPU baseline priming, cooldown | Implemented | Tested | See [Testing](#testing) | Polling with psutil; short-lived processes can be missed |
-| Open-file count | Implemented (on alert only) | Tested with fakes | See [Testing](#testing) | Collected only for processes that crossed a threshold |
-| Structured JSONL logs with rotation | Implemented | Tested | See [Testing](#testing) | `monitoring`, `lifecycle`, `error` streams; schema `amphi.event.v0` |
-| Manual suspend / resume / kill | Implemented | Tested on child processes | See [Testing](#testing) | Never automatic. Kill needs `--yes` or a prompt |
-| PID-reuse protection | Implemented | Tested (Windows handle path) | See [Testing](#testing) | Linux: pidfd. Windows: one verified `OpenProcess` handle |
-| Self-protection (daemon, CLI and its parents) | Implemented | Tested | See [Testing](#testing) | |
-| Containment audit log | Implemented | Tested | See [Testing](#testing) | Separate `audit.jsonl`; no action if it can't be written |
-| Dry-run containment (`--dry-run`) | Implemented | Tested | See [Testing](#testing) | Validates and audits, does not act |
+| CLI `start` / `stop` / `status` / `isolate` | Implemented | Tested | Tested | Typer; `amphi` entry point |
+| Detached daemon, duplicate-instance lock, PID + create-time metadata, stale-state cleanup, graceful stop | Implemented | Tested | Tested | Stop is a stop-request file in the state directory |
+| Strict YAML configuration (unknown keys and bad values rejected) | Implemented | Tested | Tested | One schema, `daemon/config.py` |
+| Per-process CPU and memory thresholds, CPU baseline priming, cooldown | Implemented | Tested | Tested | Polling with psutil; short-lived processes can be missed |
+| Open-file count | Implemented (on alert only) | Tested with fakes | Tested | Collected only for processes that crossed a threshold |
+| Structured JSONL logs with rotation | Implemented | Tested | Tested | `monitoring`, `lifecycle`, `error` streams; schema `amphi.event.v0` |
+| Manual suspend / resume / kill | Implemented | Tested on child processes | Tested | Never automatic. Kill needs `--yes` or a prompt |
+| PID-reuse protection | Implemented | Tested (handle path) | Tested (pidfd path) | Linux: pidfd. Windows: one verified `OpenProcess` handle |
+| Self-protection (daemon, CLI and its parents) | Implemented | Tested | Tested | |
+| Containment audit log | Implemented | Tested | Tested | Separate `audit.jsonl`; no action if it can't be written |
+| Dry-run containment (`--dry-run`) | Implemented | Tested | Tested | Validates and audits, does not act |
 | macOS | Not supported | — | — | Monitoring may work; containment refuses |
 | Service installers (systemd, Windows Service) | Planned | — | — | |
 | Console UI, IPC, control plane, agent identity | Planned | — | — | A demo-data console exists on a separate, unmerged branch |
@@ -131,8 +131,8 @@ Destructive tests only target child processes the suite starts itself.
 
 | Platform | Result (16 Dec 2026) |
 |---|---|
-| Windows 11 Pro, Python 3.10, 3.11, 3.12, 3.13 | 94 passed, 3 skipped (POSIX-permission and symlink tests) |
-| Linux | Pending: see the recovery report |
+| Windows 11 Pro (local), Python 3.10, 3.11, 3.12, 3.13 | 95 passed, 4 skipped (POSIX-only tests) |
+| Linux (cloud container), Python 3.10, 3.11, 3.12, 3.13, as root and non-root | 99 passed, 0 skipped |
 | GitHub Actions (`.github/workflows/python-tests.yml`) | Defined for Ubuntu and Windows × Python 3.10–3.13; not yet run |
 
 ## Repository layout
