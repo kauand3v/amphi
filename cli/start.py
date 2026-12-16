@@ -11,6 +11,7 @@ from pathlib import Path
 import psutil
 
 from daemon.config import AmphiConfig, load_config
+from daemon.secure_fs import open_private_file
 from daemon.state import (
     clear_metadata,
     clear_stop_request,
@@ -41,7 +42,8 @@ def start_daemon(config_path: Path, *, timeout: float = 15.0) -> tuple[int, floa
     error_log = state_dir / "daemon.err.log"
     _rotate_if_large(error_log, config.logging.max_bytes)
     command = [sys.executable, "-m", "daemon.run", "--config", str(config.source_path)]
-    with error_log.open("ab") as err:
+    # Private (0600, no symlink following on POSIX) like every other state file.
+    with os.fdopen(open_private_file(error_log, os.O_WRONLY | os.O_APPEND), "ab") as err:
         if sys.platform == "win32":
             process = subprocess.Popen(
                 command,

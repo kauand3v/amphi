@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import socket
 import uuid
 from datetime import datetime, timezone
@@ -25,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from daemon.config import LoggingSettings
-from daemon.state import ensure_private_dir
+from daemon.secure_fs import ensure_private_dir, private_opener
 
 LOGGER_NAME = "amphi"
 AUDIT_LOGGER_NAME = "amphi.audit"
@@ -61,18 +60,24 @@ class JsonlFormatter(logging.Formatter):
 
 
 class PrivateRotatingFileHandler(RotatingFileHandler):
-    """Rotating handler whose files are owner read/write only (0600) on POSIX.
+    """Rotating handler that creates its files through :func:`private_opener`.
 
-    On Windows, files inherit the ACL of their directory; Amphi does not change it.
+    POSIX: files are ``0600`` from creation, symlinks are refused, and an
+    existing file with looser permissions is tightened. Windows: files inherit
+    the private DACL of the log directory Amphi created. Errors propagate.
     """
 
     def _open(self) -> TextIOWrapper:
-        stream = super()._open()
-        if os.name != "nt":
-            try:
-                os.chmod(self.baseFilename, 0o600)
-            except OSError:
-                pass
+        stream = open(  # noqa: SIM115
+            self.baseFilename,
+            self.mode,
+            encoding=self.encoding,
+            errors=self.errors,
+            opener=private_opener,
+        )
+        if not isinstance(stream, TextIOWrapper):  # mode is always text ("a")
+            stream.close()
+            raise TypeError("log handler must open the file in text mode")
         return stream
 
 

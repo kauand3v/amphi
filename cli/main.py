@@ -50,7 +50,7 @@ def start(config: ConfigOption = None) -> None:
     try:
         path = resolve_config(config)
         pid, _create_time = start_daemon(path)
-    except (ConfigError, DaemonControlError) as exc:
+    except (ConfigError, DaemonControlError, OSError) as exc:
         _fail(exc)
     typer.echo(f"Amphi daemon started with PID {pid}")
 
@@ -61,7 +61,7 @@ def stop(config: ConfigOption = None) -> None:
     try:
         path = resolve_config(config)
         state = stop_daemon(path)
-    except (ConfigError, DaemonControlError) as exc:
+    except (ConfigError, DaemonControlError, OSError) as exc:
         _fail(exc)
     typer.echo(f"Amphi daemon {state}")
 
@@ -71,9 +71,10 @@ def status(config: ConfigOption = None) -> None:
     """Show configuration and whether the local daemon is the recorded process."""
     try:
         loaded = load_config(resolve_config(config))
-    except ConfigError as exc:
+        lines = describe_status(loaded)
+    except (ConfigError, OSError) as exc:
         _fail(exc)
-    for line in describe_status(loaded):
+    for line in lines:
         typer.echo(line)
 
 
@@ -110,7 +111,7 @@ def isolate(
             _fail(ValueError("kill not confirmed; nothing was done (use --yes to confirm)"), 1)
     try:
         result = isolate_process(pid, action, config=loaded, reason=reason, dry_run=dry_run)
-    except (ContainmentError, ValueError) as exc:
+    except (ContainmentError, ValueError, OSError) as exc:
         _fail(exc, code=1)
     verb = "validated (dry run, not performed)" if result.dry_run else "applied"
     typer.echo(

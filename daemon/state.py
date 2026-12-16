@@ -18,6 +18,8 @@ from typing import IO, Any
 
 import psutil
 
+from daemon.secure_fs import ensure_private_dir, open_private_file
+
 METADATA_NAME = "daemon.json"
 LOCK_NAME = "amphi.lock"
 STOP_NAME = "stop.request"
@@ -26,18 +28,6 @@ CREATE_TIME_TOLERANCE_SECONDS = 0.05
 
 class DaemonLockError(RuntimeError):
     """The daemon lock is already held."""
-
-
-def ensure_private_dir(path: Path) -> None:
-    """Create ``path`` (and parents). On POSIX a newly created leaf is owner-only (0700).
-
-    An existing directory keeps its permissions: Amphi does not chmod paths it
-    did not create.
-    """
-    existed = path.is_dir()
-    path.mkdir(parents=True, exist_ok=True)
-    if os.name != "nt" and not existed:
-        os.chmod(path, 0o700)
 
 
 def _write_private_text(target: Path, text: str) -> None:
@@ -67,7 +57,8 @@ class DaemonLock:
 
     def acquire(self) -> None:
         ensure_private_dir(self.path.parent)
-        handle = open(self.path, "a+b")  # noqa: SIM115
+        # 0600, no symlink following, existing insecure file tightened (POSIX).
+        handle = os.fdopen(open_private_file(self.path, os.O_RDWR), "r+b")
         try:
             if handle.seek(0, os.SEEK_END) == 0:
                 handle.write(b"\0")
@@ -127,12 +118,16 @@ def write_metadata(state_dir: Path, *, pid: int, create_time: float, config_path
 
 
 def read_metadata(state_dir: Path) -> dict[str, Any] | None:
+    """Return the daemon metadata, or None if absent or corrupt.
+
+    Permission errors propagate: "cannot read" must not be reported as "stopped".
+    """
     path = metadata_path(state_dir)
-    if not path.is_file():
-        return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeError):
+    except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
+        return None
+    except (json.JSONDecodeError, UnicodeError):
         return None
     if not isinstance(data, dict):
         return None
