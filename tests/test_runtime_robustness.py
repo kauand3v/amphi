@@ -202,6 +202,154 @@ def test_cli_lifecycle_with_spaces_and_non_ascii_paths(tmp_path: Path, dirname: 
 
 # --- Windows: real OS access checks ---------------------------------------------
 
+# SIDs that Amphi's private DACL grants access to (current user added at runtime).
+TRUSTED_BY_PRIVATE_DACL = {"S-1-5-18", "S-1-5-32-544", "S-1-3-4"}
+
+
+def thread_token_facts() -> dict[str, object]:
+    """Identity of the token the current thread runs with (impersonated or not).
+
+    Returns the user SID and whether it is deny-only, the SIDs of enabled
+    groups that are not deny-only, the held and enabled privileges, and whether the
+    token is elevated. Read with GetTokenInformation, by SID, so it does not
+    depend on the display language.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetCurrentThread.restype = wintypes.HANDLE
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    advapi32.OpenThreadToken.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.BOOL,
+        ctypes.POINTER(wintypes.HANDLE),
+    ]
+    advapi32.OpenProcessToken.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.HANDLE),
+    ]
+    advapi32.GetTokenInformation.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    advapi32.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_wchar_p)]
+    advapi32.LookupPrivilegeNameW.argtypes = [
+        wintypes.LPCWSTR,
+        ctypes.c_void_p,
+        wintypes.LPWSTR,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+
+    class SidAndAttributes(ctypes.Structure):
+        _fields_ = [("Sid", ctypes.c_void_p), ("Attributes", wintypes.DWORD)]
+
+    class Luid(ctypes.Structure):
+        _fields_ = [("LowPart", wintypes.DWORD), ("HighPart", wintypes.LONG)]
+
+    class LuidAndAttributes(ctypes.Structure):
+        _fields_ = [("Luid", Luid), ("Attributes", wintypes.DWORD)]
+
+    se_group_enabled = 0x4
+    se_group_use_for_deny_only = 0x10
+    se_privilege_enabled = 0x2
+    token_query = 0x8
+    error_no_token = 1008
+
+    def sid_string(sid: int | None) -> str:
+        text = ctypes.c_wchar_p()
+        if not advapi32.ConvertSidToStringSidW(sid, ctypes.byref(text)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            return str(text.value)
+        finally:
+            kernel32.LocalFree(ctypes.cast(text, ctypes.c_void_p))
+
+    def info(token: wintypes.HANDLE, klass: int) -> ctypes.Array[ctypes.c_char]:
+        needed = wintypes.DWORD()
+        advapi32.GetTokenInformation(token, klass, None, 0, ctypes.byref(needed))
+        buffer = ctypes.create_string_buffer(needed.value)
+        if not advapi32.GetTokenInformation(token, klass, buffer, needed, ctypes.byref(needed)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return buffer
+
+    token = wintypes.HANDLE()
+    impersonating = True
+    if not advapi32.OpenThreadToken(kernel32.GetCurrentThread(), token_query, True, token):
+        error = ctypes.get_last_error()
+        if error != error_no_token:
+            raise ctypes.WinError(error)
+        impersonating = False
+        if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), token_query, token):
+            raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        user = SidAndAttributes.from_buffer(info(token, 1))  # TokenUser
+        groups_buffer = info(token, 2)  # TokenGroups
+        count = wintypes.DWORD.from_buffer(groups_buffer).value
+        offset = ctypes.sizeof(ctypes.c_void_p)  # GroupCount is padded to pointer size
+        groups = (SidAndAttributes * count).from_buffer(groups_buffer, offset)
+        enabled_groups = {
+            sid_string(group.Sid)
+            for group in groups
+            if group.Attributes & se_group_enabled
+            and not group.Attributes & se_group_use_for_deny_only
+        }
+        privileges_buffer = info(token, 3)  # TokenPrivileges
+        privilege_count = wintypes.DWORD.from_buffer(privileges_buffer).value
+        privileges = (LuidAndAttributes * privilege_count).from_buffer(
+            privileges_buffer, ctypes.sizeof(wintypes.DWORD)
+        )
+        held_privileges = set()
+        enabled_privileges = set()
+        for privilege in privileges:
+            size = wintypes.DWORD(64)
+            name = ctypes.create_unicode_buffer(size.value)
+            if not advapi32.LookupPrivilegeNameW(
+                None, ctypes.byref(privilege.Luid), name, ctypes.byref(size)
+            ):
+                raise ctypes.WinError(ctypes.get_last_error())
+            held_privileges.add(name.value)
+            if privilege.Attributes & se_privilege_enabled:
+                enabled_privileges.add(name.value)
+        elevated = bool(wintypes.DWORD.from_buffer(info(token, 20)).value)  # TokenElevation
+        return {
+            "impersonating": impersonating,
+            "user": sid_string(user.Sid),
+            "user_deny_only": bool(user.Attributes & se_group_use_for_deny_only),
+            "enabled_groups": enabled_groups,
+            "held_privileges": held_privileges,
+            "enabled_privileges": enabled_privileges,
+            "elevated": elevated,
+        }
+    finally:
+        kernel32.CloseHandle(token)
+
+
+def assert_not_trusted_by_private_dacl(facts: dict[str, object], user_sid: str) -> None:
+    """The impersonated token must hold none of the principals the private DACL trusts.
+
+    ``user_sid`` is resolved by the caller before impersonating: resolving it
+    under the restricted token can fail (it may start a subprocess).
+    """
+    assert facts["impersonating"], facts
+    assert facts["user"] == user_sid, facts
+    assert facts["user_deny_only"], facts
+    enabled_groups = facts["enabled_groups"]
+    assert isinstance(enabled_groups, set)
+    assert not enabled_groups & (TRUSTED_BY_PRIVATE_DACL | {user_sid}), facts
+    # Only SeChangeNotifyPrivilege survives DISABLE_MAX_PRIVILEGE; it grants no
+    # file access. Held privileges are checked, not just enabled ones: a held
+    # SeBackup/SeRestore/SeDebug/SeTakeOwnership could be enabled at any time.
+    assert facts["held_privileges"] <= {"SeChangeNotifyPrivilege"}, facts
+
 
 @contextmanager
 def impersonate_without_user_sid() -> Iterator[None]:
@@ -209,7 +357,8 @@ def impersonate_without_user_sid() -> Iterator[None]:
 
     The OS then evaluates file DACLs as it would for another standard user of
     this machine: groups such as Everyone, Users and Authenticated Users stay
-    enabled; the current user's SID no longer grants anything. This is a real
+    enabled; the current user's SID and the Administrators group no longer
+    grant anything. This is a real
     access check, but not a second account.
     """
     import ctypes
@@ -258,17 +407,38 @@ def impersonate_without_user_sid() -> Iterator[None]:
     if not advapi32.GetTokenInformation(token, 1, buffer, needed, ctypes.byref(needed)):
         raise ctypes.WinError(ctypes.get_last_error())
     user = SidAndAttributes.from_buffer(buffer)
-    disable = (SidAndAttributes * 1)(SidAndAttributes(user.Sid, 0))
+    # Administrators is deny-only too. On an elevated token (GitHub's Windows
+    # runners: they hold SeDebugPrivilege, which only an elevated administrator
+    # token has) the group is enabled, and the private DACL grants it full
+    # access by design, so the impersonated principal would not be "another
+    # standard user" and the denial under test could not happen.
+    administrators = ctypes.c_void_p()
+    advapi32.ConvertStringSidToSidW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p)]
+    if not advapi32.ConvertStringSidToSidW("S-1-5-32-544", ctypes.byref(administrators)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    disable = (SidAndAttributes * 2)(
+        SidAndAttributes(user.Sid, 0), SidAndAttributes(administrators.value, 0)
+    )
     restricted = wintypes.HANDLE()
     disable_max_privilege = 0x1
-    if not advapi32.CreateRestrictedToken(
-        token, disable_max_privilege, 1, disable, 0, None, 0, None, ctypes.byref(restricted)
-    ):
-        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        if not advapi32.CreateRestrictedToken(
+            token, disable_max_privilege, 2, disable, 0, None, 0, None, ctypes.byref(restricted)
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel32.LocalFree(administrators)
+    from daemon.secure_fs import current_user_sid
+
+    user_sid = current_user_sid()
     try:
         if not advapi32.ImpersonateLoggedOnUser(restricted):
             raise ctypes.WinError(ctypes.get_last_error())
         try:
+            # Verify the identity actually in effect, not the one intended: an
+            # unchecked mistake here would make every denial below meaningless.
+            assert_not_trusted_by_private_dacl(thread_token_facts(), user_sid)
             yield
         finally:
             if not advapi32.RevertToSelf():
@@ -276,6 +446,28 @@ def impersonate_without_user_sid() -> Iterator[None]:
     finally:
         kernel32.CloseHandle(restricted)
         kernel32.CloseHandle(token)
+
+
+@WINDOWS_ONLY
+def test_restricted_principal_holds_no_principal_trusted_by_the_private_dacl() -> None:
+    """Regression: on an elevated token (GitHub's Windows runners) Administrators
+    was still enabled in the impersonated token, and the private DACL grants it
+    full access by design, so the cross-principal test could not see a denial.
+    The process token is reported in the message so CI logs show the elevation.
+    """
+    from daemon.secure_fs import current_user_sid
+
+    process = thread_token_facts()
+    assert not process["impersonating"]
+    with impersonate_without_user_sid():
+        impersonated = thread_token_facts()
+    assert_not_trusted_by_private_dacl(impersonated, current_user_sid())
+    assert thread_token_facts()["impersonating"] is False, "impersonation was not reverted"
+    # The guard is not vacuous: this process's own token is trusted and fails it.
+    with pytest.raises(AssertionError):
+        assert_not_trusted_by_private_dacl({**process, "impersonating": True}, current_user_sid())
+    privileges = process["enabled_privileges"]
+    print(f"process token: elevated={process['elevated']}, privileges={privileges}")
 
 
 @WINDOWS_ONLY

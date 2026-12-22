@@ -152,6 +152,36 @@ OWNER_RIGHTS_SID = "S-1-3-4"
 BROAD_SIDS = {"S-1-1-0", "S-1-5-32-545", "S-1-5-11", "S-1-5-4", "S-1-2-0"}
 
 
+def windows_powershell(script: str) -> str:
+    """Run a Windows PowerShell 5.1 script and return its stdout; any error fails.
+
+    PSModulePath is removed from the child's environment. When pytest runs under
+    PowerShell 7 (the default ``pwsh`` shell of GitHub's Windows runners), the
+    inherited PSModulePath lists PowerShell 7 modules first; Windows PowerShell
+    then fails to load Microsoft.PowerShell.Security, so Get-Acl and Set-Acl do
+    not exist, stdout is empty and, without these checks, the exit code can be 0.
+    Without PSModulePath, Windows PowerShell builds its own default module path.
+    """
+    env = {key: value for key, value in os.environ.items() if key.upper() != "PSMODULEPATH"}
+    result = subprocess.run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "$ErrorActionPreference = 'Stop'; " + script,
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    if result.returncode != 0 or result.stderr.strip():
+        raise AssertionError(
+            f"Windows PowerShell failed (exit {result.returncode}): {result.stderr.strip()}"
+        )
+    return result.stdout
+
+
 def acl(path: Path) -> tuple[bool, set[str]]:
     """(inheritance protected, set of SIDs with an allow ACE) via Get-Acl."""
     script = (
@@ -160,12 +190,8 @@ def acl(path: Path) -> tuple[bool, set[str]]:
         "$a.Access | ForEach-Object { "
         "$_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value }"
     )
-    out = subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.split()
+    out = windows_powershell(script).split()
+    assert out, f"Get-Acl printed nothing for {path}"
     return out[0] == "True", set(out[1:])
 
 
@@ -281,15 +307,48 @@ def test_existing_dir_with_null_dacl_is_refused(tmp_path: Path) -> None:
     script = (
         f"$a = Get-Acl -LiteralPath '{existing}'; "
         "$a.SetSecurityDescriptorSddlForm('D:NO_ACCESS_CONTROL'); "
-        f"Set-Acl -LiteralPath '{existing}' -AclObject $a"
+        f"Set-Acl -LiteralPath '{existing}' -AclObject $a; "
+        "$raw = New-Object Security.AccessControl.RawSecurityDescriptor("
+        f"(Get-Acl -LiteralPath '{existing}').GetSecurityDescriptorBinaryForm(), 0); "
+        "if ($null -eq $raw.DiscretionaryAcl) { 'NULL' } "
+        "else { 'ACEs=' + $raw.DiscretionaryAcl.Count }"
     )
-    subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-        check=True,
-        capture_output=True,
-    )
+    # Confirm the directory really has no DACL (everyone gets full control),
+    # not an empty DACL (which would deny everyone), before checking Amphi.
+    assert windows_powershell(script).strip() == "NULL"
     with pytest.raises(InsecurePathError, match="no DACL"):
         ensure_private_dir(existing)
+
+
+@WINDOWS_ONLY
+def test_acl_helpers_ignore_an_inherited_powershell_7_module_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: under pwsh, Get-Acl failed to load and acl() saw empty output."""
+    from daemon.secure_fs import current_user_sid
+
+    module = tmp_path / "modules" / "Microsoft.PowerShell.Security"
+    module.mkdir(parents=True)
+    # Stands in for PowerShell 7's copy of the module, which Windows PowerShell cannot load.
+    (module / "Microsoft.PowerShell.Security.psd1").write_text(
+        "@{ ModuleVersion = '7.0.0.0'; CompatiblePSEditions = @('Core'); "
+        "PowerShellVersion = '7.4'; GUID = 'a94c8c7e-9810-47c0-b8af-65089c13a35a'; "
+        "CmdletsToExport = @('Get-Acl', 'Set-Acl') }",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PSModulePath", str(tmp_path / "modules"))
+    state = tmp_path / "state"
+    ensure_private_dir(state)
+    protected, sids = acl(state)
+    assert protected
+    assert current_user_sid() in sids
+
+
+@WINDOWS_ONLY
+def test_windows_powershell_helper_reports_errors() -> None:
+    """A failing helper script must fail the test, not return empty output."""
+    with pytest.raises(AssertionError, match="Windows PowerShell failed"):
+        windows_powershell("Get-Acl -LiteralPath 'C:\\amphi-test-path-that-does-not-exist'")
 
 
 @WINDOWS_ONLY
