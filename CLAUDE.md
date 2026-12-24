@@ -28,12 +28,13 @@ Do not weaken a security check, remove a feature or rename a module without the 
 python -m pytest
 ruff check . && ruff format --check .
 mypy --platform linux && mypy --platform win32
+python scripts/check_docs.py --write
 ```
 
 ## Documentation is part of the change
 
 * Update the README, diagrams, feature inventory and changelog that the change affects, in the same
-  change.
+  change. `/project-maintenance` has the steps.
 * Describe only what the source does. Planned work goes in [ROADMAP.md](ROADMAP.md).
 * Report only tests that ran, with date and environment. A skipped test proves nothing.
 * Run an install or usage command before documenting it.

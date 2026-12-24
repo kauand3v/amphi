@@ -1,7 +1,8 @@
 # Codebase map
 
-What is in the repository, read from the repository. It changes when the
-structure does.
+What is in the repository, read from the repository. Tables between `generated` markers are
+written by `python scripts/check_docs.py --write` and must not be edited by hand. The rest is
+written by hand and changes when the structure does.
 
 * What each feature is made of: [PROJECT_FEATURE_INVENTORY.md](PROJECT_FEATURE_INVENTORY.md).
 * How the parts work together: [PROJECT_ARCHITECTURE.md](PROJECT_ARCHITECTURE.md).
@@ -16,10 +17,11 @@ structure does.
 | `daemon/watchdog/` | Process sampling and thresholds. |
 | `config/` | The default configuration, used when no other file is found. |
 | `tests/` | The pytest suite. Destructive tests only target processes the suite starts. |
-| `scripts/` | Tools that are not part of pytest: checks with two real users on Linux and on Windows, and the terminal recorder. |
+| `scripts/` | Tools that are not part of pytest: checks with two real users on Linux and on Windows, the documentation check, and the terminal recorder. |
 | `docs/` | Documentation. [DOCUMENTATION_STATUS.md](DOCUMENTATION_STATUS.md) says which documents describe the present. |
 | `reports/` | Dated reports. They are records, true on their date. |
 | `assets/` | Images and terminal captures used by the documents. |
+| `.claude/` | The maintenance skill for Claude Code. |
 
 ## Directory tree
 
@@ -28,6 +30,10 @@ Every tracked or new file that Git does not ignore.
 <!-- generated:tree -->
 ```text
 .
+├── .claude/
+│   └── skills/
+│       └── project-maintenance/
+│           └── SKILL.md
 ├── .github/
 │   └── workflows/
 │       └── python-tests.yml
@@ -73,6 +79,7 @@ Every tracked or new file that Git does not ignore.
 │   ├── security.md
 │   └── vision.md
 ├── reports/
+│   ├── DOCUMENTATION_SYNCHRONIZATION_REPORT.md
 │   ├── IMPLEMENTATION_COMPARISON.md
 │   ├── RECOVERY_REPORT.md
 │   ├── REMAINING_BLOCKERS.md
@@ -80,12 +87,14 @@ Every tracked or new file that Git does not ignore.
 │   ├── SECURITY_VALIDATION.md
 │   └── TEST_RESULTS.md
 ├── scripts/
+│   ├── check_docs.py
 │   ├── cross_user_check.sh
 │   ├── record_terminal.py
 │   └── windows_cross_user_check.ps1
 ├── tests/
 │   ├── __init__.py
 │   ├── conftest.py
+│   ├── test_check_docs.py
 │   ├── test_cli.py
 │   ├── test_config.py
 │   ├── test_containment.py
@@ -144,6 +153,7 @@ planned in [ROADMAP.md](../ROADMAP.md).
 |---|---|---|
 | `amphi` | `pyproject.toml`, `[project.scripts]` | `cli/main.py::main` |
 | `python -m daemon.run --config PATH` | `daemon/run.py::main` | The daemon in the foreground. `amphi start` runs the same module detached. |
+| `python scripts/check_docs.py` | `scripts/check_docs.py::main` | The documentation check. |
 | `python scripts/record_terminal.py` | `scripts/record_terminal.py::main` | New recordings for `assets/terminal-demos/`. |
 
 ## Commands
@@ -249,6 +259,7 @@ packaging reads it from there.
 | File | Covers |
 | --- | --- |
 | `tests/conftest.py` | Shared fixtures. Destructive tests only ever target processes spawned here. |
+| `tests/test_check_docs.py` | The documentation check: this repository passes it, and it notices drift that is put in. |
 | `tests/test_cli.py` | The amphi command: help, configuration lookup, exit codes and kill confirmation. |
 | `tests/test_config.py` | Which configuration files are accepted, and what is refused. |
 | `tests/test_containment.py` | Process identity, protection and containment. |
@@ -276,6 +287,8 @@ Two checks need temporary operating-system users, so they are scripts and not pa
 | Workflow | Jobs |
 |---|---|
 | `.github/workflows/python-tests.yml` | `lint` (ruff, mypy for Linux and Windows), `test` (pytest and a CLI smoke test on Ubuntu and Windows with each supported Python), `package` (builds a wheel and runs it without the checkout), `cross-user-linux`, `cross-user-windows` |
+
+The documentation check has no job of its own. The pytest suite in `test` includes it.
 
 ## Branches
 

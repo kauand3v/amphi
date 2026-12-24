@@ -3,7 +3,8 @@
 What changed in Amphi, for the people who run it. Only changes that are in the source are listed.
 No version has been released; the source says `0.1.0.dev0`.
 
-Groups: Added, Changed, Deprecated, Removed, Fixed, Security.
+Groups: Added, Changed, Deprecated, Removed, Fixed, Security. `scripts/check_docs.py` asks for an
+entry when `cli/`, `daemon/`, `config/` or `pyproject.toml` changes.
 
 ## Unreleased
 
@@ -17,6 +18,8 @@ Tested on Linux in a container. Not proven on Windows or in GitHub Actions.
   records the SIDs of the actor and of the target's owner.
 * Terminal recordings of real sessions in `assets/terminal-demos/`, made by
   `scripts/record_terminal.py`.
+* `scripts/check_docs.py` finds documentation that no longer matches the code. It is run by hand,
+  and by the test suite.
 
 ### Changed
 

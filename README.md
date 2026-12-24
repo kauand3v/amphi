@@ -240,6 +240,7 @@ tamper-evident. On a Windows PC with many processes one scan can take longer tha
 python -m pytest -v
 ruff check . && ruff format --check .
 mypy --platform linux && mypy --platform win32
+python scripts/check_docs.py      # the documentation still matches the code
 ```
 
 Destructive tests only target child processes the suite starts itself. The two-account tests
@@ -253,16 +254,19 @@ On Windows, `scripts/windows_cross_user_check.ps1` does the same from an elevate
 
 | Platform | Version | Result |
 |---|---|---|
-| Linux container, Python 3.10 to 3.14, as root; 3.11 to 3.13 also as a normal user | This one, 23 Dec 2026 | 176 passed, 21 skipped on each (mostly Windows-only tests) |
-| Linux, two real unprivileged users | This one, 23 Dec 2026 | 31 of 31 checks passed |
+| Linux container, Python 3.10 to 3.14, as root; 3.11 to 3.13 also as a normal user | This one, 24 Dec 2026 | 222 passed, 21 skipped on each (mostly Windows-only tests). 46 of the 222 test the documentation check |
+| Linux, two real unprivileged users | This one, 24 Dec 2026 | 31 of 31 checks passed |
 | Windows, all tests | This one | **Not proven**: no complete run yet |
 | GitHub Actions, all jobs | This one | **Not proven**: this version was published without a result |
 | GitHub Actions, Windows, Python 3.10 to 3.13 | `596d4cc`, 22 Dec 2026 | 122 passed, 17 skipped on each (POSIX-only tests) |
 | GitHub Actions, Windows, two real users | `596d4cc`, 22 Dec 2026 | **Failed**: 7 checks. See note ² under [Status](#status) |
 | Windows 11 PC, two real users, Python 3.12 | `596d4cc` with the fix, 22 Dec 2026 | 71 of 71 checks passed |
 
-What ran, what was skipped and why, and what has not run is in
+What was skipped and why, test by test, and what has not run is in
 [reports/TEST_RESULTS.md](reports/TEST_RESULTS.md).
+
+Run `python scripts/check_docs.py` by hand after a change. Nothing runs it before a commit. The pytest
+suite runs it too.
 
 ## Documentation
 
@@ -273,7 +277,7 @@ What ran, what was skipped and why, and what has not run is in
 | [Feature inventory](docs/PROJECT_FEATURE_INVENTORY.md) | Each feature from source to evidence |
 | [Security notes](docs/security.md) | Trust model, boundaries and remaining risks |
 | [Changelog](CHANGELOG.md) and [roadmap](ROADMAP.md) | What changed, and what comes next |
-| [Documentation status](docs/DOCUMENTATION_STATUS.md) | Which documents are current |
+| [Documentation status](docs/DOCUMENTATION_STATUS.md) | Which documents are current, and how that is checked |
 
 ## Repository layout
 
@@ -286,9 +290,9 @@ daemon/         config.py, state.py (lock, PID metadata), run.py (daemon loop),
                 platform/{base,linux,windows,win_security}.py
 config/         amphi.yaml (default configuration)
 tests/          pytest suite
-scripts/        two-account permission tests, terminal recorder
+scripts/        two-account permission tests, documentation check, terminal recorder
 docs/           current documentation, plan and vision
-reports/        dated reports: repository recovery, December 2026
+reports/        dated reports: repository recovery and documentation audit, December 2026
 assets/         logo and terminal recordings
 ```
 

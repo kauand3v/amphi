@@ -1,7 +1,27 @@
 # Test results
 
-Date: 23 Dec 2026; the Windows rows of the comparison were updated on 24 Dec. A clean checkout of 596d4cc plus the recovery patch was tested, each run in a fresh copy
+Date: 23 Dec 2026, updated 24 Dec. The published version, with the documentation check, is in the next section;
+the rest is about the recovery alone. A clean checkout of 596d4cc plus the recovery patch was tested, each run in a fresh copy
 and a fresh environment. Linux: cloud container, kernel 6.18, x86_64, psutil 7.2.2, pytest 9.2.0.
+
+## Published version, 24 Dec
+
+The code of Amphi is the same as in the runs of 23 Dec. Added are the documentation check and its 46 tests.
+
+| Check, in a Linux container | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| pytest as root, on each of Python 3.10, 3.11, 3.12, 3.13 and 3.14 | 222 | 0 | 21 |
+| pytest as a normal user, on each of Python 3.11, 3.12 and 3.13 | 222 | 0 | 21 |
+| `scripts/cross_user_check.sh`, two real users, Python 3.12 | 31 | 0 | 0 |
+
+Ruff, mypy for Linux and for Windows, and `python scripts/check_docs.py` are clean. The check was also tried on a
+prepared error: it reported a command that does not exist, and passed again once the file was restored.
+
+Without the documentation check 176 tests pass, as below. An earlier build of the same day had 221, because one
+test was added when the check wrongly reported a missing `pip`.
+
+**Not proven:** Windows and GitHub Actions. The 21 skipped tests are listed under
+[Every skipped test](#every-skipped-test).
 
 ## Summary
 

@@ -58,6 +58,9 @@ The seven capability pillars, the customer profiles and the built-environment wo
 | Dropping Python 3.10, which has had no security updates since October 2026 | The owner's decision |
 | The welcome screen and the product build, which are not in this repository | The owner's decision, and the PC that holds the build |
 
+Running the documentation check in its own CI job, or before each commit, is a separate decision for the
+owner. Neither is set up.
+
 ## Under research
 
 DriftGuard's machine learning and cause analysis, Ghost, Swarm Intelligence, MorphBPF, Cerberus-Core and

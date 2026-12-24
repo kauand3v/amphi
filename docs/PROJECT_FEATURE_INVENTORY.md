@@ -1,6 +1,8 @@
 # Feature inventory
 
-Every feature, traced from source to evidence.
+Every feature, traced from source to evidence. `scripts/check_docs.py` checks that the files,
+symbols and tests named here exist, and that no module or command is left out. It cannot check
+that a sentence is true: that is reviewed with `/project-maintenance`.
 
 ## Status words
 
@@ -169,6 +171,21 @@ in the README under [Testing](../README.md#testing), and what was skipped and wh
 | Validation | Linux: containers only. Windows: an earlier version on one Windows 11 PC. This version is not proven there. |
 | Limitations | Runs when asked, not continuously. The approved file is not signed. Programs that come and go on a desktop appear as differences. |
 | Last verified | 2026-12-23 |
+
+### F-11 Documentation drift check
+
+| Field | Value |
+|---|---|
+| Status | TESTED (Linux), IMPLEMENTED (Windows) |
+| Source | `scripts/check_docs.py` |
+| Interface | `python scripts/check_docs.py` with `--write`, `--base`, `--hook` |
+| Configuration | `docs/DOCUMENTATION_STATUS.md` |
+| Tests | `tests/test_check_docs.py::test_the_project_has_no_documentation_drift` |
+| Documentation | [Documentation status](DOCUMENTATION_STATUS.md), [maintenance skill](../.claude/skills/project-maintenance/SKILL.md) |
+| Demonstration | None |
+| Validation | Linux container only. Not proven on Windows or in GitHub Actions. `--hook` was tried with recorded input only. |
+| Limitations | Finds what a program can decide: names, links, commands, keys, versions. It does not judge whether a description is right. Nothing runs it before a commit. |
+| Last verified | 2026-12-24 |
 
 ## Not built
 
