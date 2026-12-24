@@ -5,15 +5,8 @@ plan, not a claim of implementation. The product vision is in [vision.md](vision
 
 ## Current architecture (Phase 0.5)
 
-```text
-amphi CLI (cli/main.py)
- ├─ start/stop/status ─► cli/start.py ─► spawns `python -m daemon.run --config …`
- │                                         daemon/run.py
- │                                          ├─ daemon/state.py   lock, PID+create_time metadata, stop file
- │                                          ├─ daemon/watchdog/monitor.py  psutil polling, thresholds, cooldown
- │                                          └─ daemon/logging_utils.py     JSONL (monitoring, lifecycle, error)
- └─ isolate ──────► cli/isolate.py (audit log, policy) ─► daemon/platform/{linux,windows}.py
-```
+The diagrams of how the code works today are in
+[PROJECT_ARCHITECTURE.md](PROJECT_ARCHITECTURE.md). The decisions behind it:
 
 * One configuration schema (`daemon/config.py`, dataclasses, strict, no extra dependency).
 * One event envelope (`schema_version = amphi.event.v0`, see README).
@@ -26,9 +19,9 @@ amphi CLI (cli/main.py)
 Each step depends on the ones before it. Do not start a later step to make the project look
 bigger.
 
-1. **Stable core engine.** Done in Phase 0.5 except: run the CI matrix on GitHub, validate on
-   real Linux hosts, rename packages to `amphi.*`, add systemd and Windows Service installers
-   with a least-privilege account.
+1. **Stable core engine.** Done in Phase 0.5 except: validate on real Linux hosts, rename
+   packages to `amphi.*`, add systemd and Windows Service installers with a least-privilege
+   account.
 2. **Normalized telemetry and event contracts.** A versioned schema (`amphi.event.v1`) for all
    streams, aligned with OCSF or ECS. Required fields: host identity (stable host ID, hostname,
    OS), agent identity (agent ID, version), process identity (PID, creation time, executable

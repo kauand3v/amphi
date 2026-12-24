@@ -1,3 +1,5 @@
+"""The amphi command: help, configuration lookup, exit codes and kill confirmation."""
+
 from __future__ import annotations
 
 from pathlib import Path

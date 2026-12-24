@@ -1,3 +1,5 @@
+"""Which configuration files are accepted, and what is refused."""
+
 from __future__ import annotations
 
 from pathlib import Path

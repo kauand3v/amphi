@@ -1,3 +1,5 @@
+"""The JSONL envelope, rotation, and the separate strict audit log."""
+
 from __future__ import annotations
 
 import json
