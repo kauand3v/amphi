@@ -7,6 +7,7 @@ from typing import Protocol
 
 from daemon.platform.base import (
     AccessDeniedError,
+    AuthorizationError,
     ContainmentError,
     ProcessIdentity,
     ProtectedProcessError,
@@ -36,6 +37,7 @@ def get_controller(policy: ProtectionPolicy) -> Controller:
 
 __all__ = [
     "AccessDeniedError",
+    "AuthorizationError",
     "ContainmentError",
     "Controller",
     "ProcessIdentity",

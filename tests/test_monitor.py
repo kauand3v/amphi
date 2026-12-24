@@ -26,6 +26,8 @@ class FakeProcess:
     create_time: float = 1000.0
     open_files_count: int = 3
     vanish: bool = False
+    running: bool = True
+    open_files_error: Exception | None = None
     cpu_calls: int = 0
     info: dict[str, object] = field(default_factory=dict)
 
@@ -41,7 +43,12 @@ class FakeProcess:
     def memory_percent(self) -> float:
         return self.memory
 
+    def is_running(self) -> bool:
+        return self.running
+
     def open_files(self) -> list[object]:
+        if self.open_files_error is not None:
+            raise self.open_files_error
         return [object()] * self.open_files_count
 
 
@@ -181,3 +188,26 @@ def test_real_host_scan_does_not_raise() -> None:
 def test_daemon_does_not_report_itself(procs: list[FakeProcess]) -> None:
     procs.append(FakeProcess(os.getpid(), "python", cpu=99.0))
     assert make_monitor().scan_once(now=0.0) == []
+
+
+def test_alert_survives_a_failing_open_file_count(procs: list[FakeProcess]) -> None:
+    """psutil passes on unexpected OS errors. One must not hide this alert or later ones."""
+    procs += [
+        FakeProcess(10, "first", cpu=95.0, open_files_error=OSError(5, "Input/output error")),
+        FakeProcess(11, "second", cpu=95.0),
+    ]
+    events = make_monitor().scan_once()
+    assert [(e["process_name"], e["open_files_count"]) for e in events] == [
+        ("first", None),
+        ("second", 3),
+    ]
+
+
+@pytest.mark.parametrize(("pid_exists", "alerts"), [(True, 0), (False, 1)])
+def test_sample_of_a_reused_pid_is_not_reported(
+    procs: list[FakeProcess], monkeypatch: pytest.MonkeyPatch, pid_exists: bool, alerts: int
+) -> None:
+    """A reused PID mixes two processes in one sample; a process that just exited does not."""
+    monkeypatch.setattr(monitor_module.psutil, "pid_exists", lambda pid: pid_exists)
+    procs.append(FakeProcess(10, "worker", cpu=95.0, running=False))
+    assert len(make_monitor().scan_once()) == alerts

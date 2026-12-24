@@ -9,9 +9,17 @@ recycled. This controller closes that window:
 2. The creation time (``GetProcessTimes``) and image path
    (``QueryFullProcessImageNameW``) are read **from that handle** and compared
    with the identity the operator selected.
-3. The protection policy is re-checked with that data.
-4. ``NtSuspendProcess`` / ``NtResumeProcess`` / ``TerminateProcess`` act on the
+3. The user SID of the process token, also read from that handle, must equal
+   the effective user SID of the caller. Otherwise, or if either SID cannot be
+   read, the action is refused, even if Windows granted the handle.
+4. The protection policy is re-checked with that data.
+5. ``NtSuspendProcess`` / ``NtResumeProcess`` / ``TerminateProcess`` act on the
    same handle, which is then closed.
+
+The ownership check does not replace the operating system's: ``OpenProcess``
+still has to grant the access. It is needed because Windows can grant it to
+other users, for example through a shared logon session SID (see
+:mod:`daemon.platform.win_security`). Being an administrator does not bypass it.
 
 ``NtSuspendProcess`` and ``NtResumeProcess`` are undocumented but long-standing
 ntdll exports (psutil uses them too).
@@ -19,6 +27,7 @@ ntdll exports (psutil uses them too).
 
 from __future__ import annotations
 
+import dataclasses
 import ntpath
 import sys
 from typing import Any
@@ -27,14 +36,18 @@ import psutil
 
 from daemon.platform.base import (
     AccessDeniedError,
+    AuthorizationError,
     ContainmentError,
     ProcessIdentity,
+    ProtectedProcessError,
     ProtectionPolicy,
     assert_actionable,
     read_identity,
+    reject_protected_pid,
     require_same_process,
     same_create_time,
 )
+from daemon.platform.win_security import SERVICE_ACCOUNT_SIDS
 
 PROCESS_TERMINATE = 0x0001
 PROCESS_SUSPEND_RESUME = 0x0800
@@ -60,6 +73,34 @@ def filetime_to_epoch(value: int) -> float:
 if sys.platform == "win32":
     import ctypes
     from ctypes import wintypes
+
+    from daemon.platform.win_security import effective_user_sid, process_user_sid
+
+    def authorized_owner_sid(handle: int, pid: int) -> str:
+        """Owner SID of an open process, or raise unless the caller is that owner."""
+        try:
+            owner = process_user_sid(handle)
+        except OSError as exc:
+            raise AuthorizationError(
+                f"access denied for process {pid}: its owner cannot be determined ({exc})"
+            ) from exc
+        if owner in SERVICE_ACCOUNT_SIDS:
+            raise ProtectedProcessError(
+                f"refusing to act on PID {pid}: it runs as a Windows service account ({owner})"
+            )
+        try:
+            actor = effective_user_sid()
+        except OSError as exc:
+            raise AuthorizationError(
+                f"access denied for process {pid}: the calling user cannot be determined ({exc})",
+                target_owner_sid=owner,
+            ) from exc
+        if owner != actor:
+            raise AuthorizationError(
+                f"access denied for process {pid}: it belongs to another user ({owner})",
+                target_owner_sid=owner,
+            )
+        return owner
 
     class _Win32:
         def __init__(self) -> None:
@@ -148,6 +189,9 @@ if sys.platform == "win32":
                 return False
             return code.value == STILL_ACTIVE
 
+        def authorized_owner_sid(self, handle: int, pid: int) -> str:
+            return authorized_owner_sid(handle, pid)
+
         def act(self, handle: int, action: str, pid: int) -> None:
             if action == "kill":
                 if not self.terminate_process(handle, 1):
@@ -178,7 +222,16 @@ class WindowsController:
             raise ContainmentError("WindowsController is only available on Windows")
 
     def read(self, pid: int) -> ProcessIdentity:
-        return read_identity(pid, self.policy)
+        reject_protected_pid(pid)
+        handle = self._api.open(pid, PROCESS_QUERY_LIMITED_INFORMATION)
+        try:
+            if not self._api.is_running(handle):
+                raise ContainmentError(f"process {pid} does not exist")
+            owner = self._api.authorized_owner_sid(handle, pid)
+            # The open handle keeps the PID bound to the process just authorized.
+            return dataclasses.replace(read_identity(pid, self.policy), owner_sid=owner)
+        finally:
+            self._api.close(handle)
 
     def suspend(self, identity: ProcessIdentity) -> None:
         self._act(identity, "suspend")
@@ -215,6 +268,7 @@ class WindowsController:
                 raise ContainmentError(
                     f"executable of PID {identity.pid} does not match {identity.name}; refusing"
                 )
+            owner = self._api.authorized_owner_sid(handle, identity.pid)
             verified = ProcessIdentity(
                 pid=identity.pid,
                 name=identity.name,
@@ -222,6 +276,7 @@ class WindowsController:
                 exe=image,
                 username=current.username,
                 ppid=current.ppid,
+                owner_sid=owner,
             )
             assert_actionable(verified, self.policy)
             self._api.act(handle, action, identity.pid)

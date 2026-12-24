@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -79,6 +80,8 @@ def load_config(path: str | Path) -> AmphiConfig:
         raw = yaml.safe_load(source.read_text(encoding="utf-8"))
     except OSError as exc:
         raise ConfigError(f"cannot read configuration: {exc}") from exc
+    except UnicodeDecodeError as exc:
+        raise ConfigError(f"configuration is not valid UTF-8: {exc}") from exc
     except yaml.YAMLError as exc:
         raise ConfigError(f"invalid YAML: {exc}") from exc
     if not isinstance(raw, dict):
@@ -86,7 +89,7 @@ def load_config(path: str | Path) -> AmphiConfig:
 
     unknown = set(raw) - {"monitor", "daemon", "logging", "containment"}
     if unknown:
-        names = ", ".join(sorted(unknown))
+        names = ", ".join(sorted(map(str, unknown)))
         raise ConfigError(f"unknown configuration section: {names}")
 
     base = source.resolve().parent
@@ -206,7 +209,7 @@ def normalize_executable(path: str) -> str:
 def _reject_unknown(data: dict[str, Any], allowed: set[str], section: str) -> None:
     unknown = set(data) - allowed
     if unknown:
-        names = ", ".join(sorted(unknown))
+        names = ", ".join(sorted(map(str, unknown)))
         raise ConfigError(f"unknown {section} setting: {names}")
 
 
@@ -247,7 +250,13 @@ def _non_negative(value: Any, field: str) -> float:
 def _number(value: Any, field: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ConfigError(f"{field} must be a number")
-    return float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        number = math.inf
+    if not math.isfinite(number):  # NaN passes every range check and disables what it sets
+        raise ConfigError(f"{field} must be a finite number")
+    return number
 
 
 def _bool(value: Any, field: str) -> bool:
@@ -273,9 +282,14 @@ def _process_list(value: Any, field: str) -> tuple[str, ...]:
 
 
 def _path(value: Any, field: str, base: Path) -> Path:
+    """Absolute path, with symbolic links left in place.
+
+    ``Path.resolve`` would replace a link planted at a state or log path by its target,
+    and :mod:`daemon.secure_fs`, which refuses links, would never see it.
+    """
     if not isinstance(value, str) or not value.strip() or "\x00" in value:
         raise ConfigError(f"{field} must be a path string")
     candidate = Path(value).expanduser()
     if not candidate.is_absolute():
         candidate = base / candidate
-    return candidate.resolve()
+    return Path(os.path.abspath(candidate))

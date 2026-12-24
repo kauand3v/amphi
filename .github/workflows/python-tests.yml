@@ -34,7 +34,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -51,6 +51,33 @@ jobs:
           amphi status
           amphi stop
           amphi status | grep "daemon: stopped"
+
+  package:
+    name: built wheel installs and runs (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install build
+      - run: python -m build --wheel
+      - name: Install the wheel without the checkout and run the daemon with a config file
+        shell: bash
+        run: |
+          python -m pip install dist/*.whl
+          mkdir -p "$RUNNER_TEMP/amphi/config"
+          cp config/amphi.yaml "$RUNNER_TEMP/amphi/config/"
+          cd "$RUNNER_TEMP/amphi"
+          python -m pip check
+          amphi start --config config/amphi.yaml
+          amphi status --config config/amphi.yaml
+          amphi stop --config config/amphi.yaml
+          amphi status --config config/amphi.yaml | grep "daemon: stopped"
 
   cross-user-linux:
     name: real cross-user permission boundary (Linux)

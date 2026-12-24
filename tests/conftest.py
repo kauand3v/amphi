@@ -65,14 +65,16 @@ def spawn_child() -> Iterator[Callable[..., subprocess.Popen[bytes]]]:
             stderr=subprocess.DEVNULL,
         )
         children.append(proc)
-        # Wait until the process is visible with a stable identity.
+        # Wait until the process is visible with a stable identity. On Linux its command
+        # line is still empty for some milliseconds after Popen returns.
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
             try:
-                psutil.Process(proc.pid).create_time()
-                break
+                if psutil.Process(proc.pid).cmdline():
+                    break
             except psutil.Error:
-                time.sleep(0.05)
+                pass
+            time.sleep(0.005)
         return proc
 
     yield _spawn

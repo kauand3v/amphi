@@ -17,6 +17,9 @@ Protection is conservative. A target is refused when any of these hold:
 * on Linux, it is a kernel thread (a child of PID 2);
 * on Windows, it runs as ``SYSTEM``, ``LOCAL SERVICE`` or ``NETWORK SERVICE``,
   or its owner cannot be read.
+
+On Windows the target must also belong to the user who runs Amphi. That is
+decided by comparing token SIDs, in :mod:`daemon.platform.windows`.
 """
 
 from __future__ import annotations
@@ -82,6 +85,18 @@ class ProtectedProcessError(ContainmentError):
 class AccessDeniedError(ContainmentError):
     """The operating system denied access to the target process."""
 
+    denied_by = "operating_system"
+
+
+class AuthorizationError(AccessDeniedError):
+    """Amphi's ownership policy denied the action, whatever the OS would allow."""
+
+    denied_by = "amphi"
+
+    def __init__(self, message: str, *, target_owner_sid: str | None = None) -> None:
+        super().__init__(message)
+        self.target_owner_sid = target_owner_sid
+
 
 def same_create_time(a: float, b: float) -> bool:
     return math.isclose(a, b, rel_tol=0.0, abs_tol=CREATE_TIME_TOLERANCE_SECONDS)
@@ -95,6 +110,7 @@ class ProcessIdentity:
     exe: str | None = None
     username: str | None = None
     ppid: int | None = None
+    owner_sid: str | None = None  # Windows only, read from the process token
 
     def matches(self, other: ProcessIdentity) -> bool:
         return (
@@ -104,7 +120,7 @@ class ProcessIdentity:
         )
 
     def as_record(self) -> dict[str, object]:
-        return {
+        record: dict[str, object] = {
             "target_pid": self.pid,
             "target_name": self.name,
             "target_create_time": self.create_time,
@@ -112,6 +128,9 @@ class ProcessIdentity:
             "target_username": self.username,
             "target_ppid": self.ppid,
         }
+        if self.owner_sid is not None:
+            record["target_owner_sid"] = self.owner_sid
+        return record
 
 
 @dataclass(frozen=True)

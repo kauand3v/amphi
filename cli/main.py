@@ -7,7 +7,8 @@ from typing import Annotated, NoReturn, Optional
 
 import typer
 
-from cli.isolate import ACTIONS, isolate_process
+from cli.inventory import register as register_inventory
+from cli.isolate import ACTIONS, is_elevated, isolate_process
 from cli.start import DaemonControlError, describe_status, start_daemon, stop_daemon
 from daemon.config import ConfigError, load_config
 from daemon.platform.base import ContainmentError
@@ -30,17 +31,24 @@ def resolve_config(explicit: Path | None) -> Path:
     Order: ``--config``; ``./amphi.yaml``; ``./config/amphi.yaml``; the
     ``config/amphi.yaml`` of the source checkout this CLI was installed from.
     A missing file is an error: built-in defaults are never substituted silently.
+
+    As root or administrator, a file found through the current directory is
+    refused. The configuration chooses which files Amphi creates, appends to and
+    makes private, so whoever can write to that directory would choose them too.
     """
     if explicit is not None:
         return explicit.expanduser().resolve()
-    candidates = (
-        Path.cwd() / "amphi.yaml",
-        Path.cwd() / "config" / "amphi.yaml",
-        Path(__file__).resolve().parents[1] / "config" / "amphi.yaml",
-    )
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate.resolve()
+    bundled = Path(__file__).resolve().parents[1] / "config" / "amphi.yaml"
+    for candidate in (Path.cwd() / "amphi.yaml", Path.cwd() / "config" / "amphi.yaml", bundled):
+        if not candidate.is_file():
+            continue
+        found = candidate.resolve()
+        if found != bundled and is_elevated() is not False:
+            raise ConfigError(
+                f"running as root or administrator, so {found} from the current directory "
+                f"is not used automatically. If you trust it, pass --config {found}"
+            )
+        return found
     raise ConfigError("amphi.yaml was not found. Pass --config or create amphi.yaml.")
 
 
@@ -118,6 +126,9 @@ def isolate(
         f"{action} {verb} for PID {result.identity.pid} ({result.identity.name}); "
         f"audit action_id {result.action_id}"
     )
+
+
+register_inventory(app)
 
 
 def _fail(exc: BaseException, code: int = 2) -> NoReturn:

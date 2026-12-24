@@ -149,6 +149,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="amphi-daemon", description="Run the Amphi monitor")
     parser.add_argument("--config", required=True, help="Path to amphi.yaml")
     args = parser.parse_args(argv)
+    if sys.platform == "win32":
+        from daemon.platform.win_security import protect_current_process
+
+        # Already true for a daemon started by the CLI; needed when run directly.
+        protect_current_process()
     try:
         return serve(Path(args.config))
     except ConfigError as exc:

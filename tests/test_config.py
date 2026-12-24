@@ -45,6 +45,23 @@ def test_invalid_yaml_is_rejected(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        (b"monitor: {}\n# \xff\xfe\n", "not valid UTF-8"),
+        (b"1: x\nzz: y\n", "unknown configuration section: 1, zz"),
+        (b"monitor: {1: x, zz: y}\n", "unknown monitor setting: 1, zz"),
+    ],
+)
+def test_unusual_files_give_a_config_error_not_a_crash(
+    tmp_path: Path, content: bytes, message: str
+) -> None:
+    path = tmp_path / "amphi.yaml"
+    path.write_bytes(content)
+    with pytest.raises(ConfigError, match=message):
+        load_config(path)
+
+
+@pytest.mark.parametrize(
     ("data", "message"),
     [
         ({"surprise": {}}, "unknown configuration section"),
@@ -72,6 +89,14 @@ def test_unknown_keys_are_rejected(tmp_path: Path, data: dict[str, object], mess
         ({"monitored_processes": "python"}, "must be a list"),
         ({"exclude_processes": [""]}, "must not be empty"),
         ({"collect_open_files_on_alert": "yes"}, "true or false"),
+        # Comparisons with NaN are always false, so it would pass every range check and
+        # then silently switch off the scan loop or the threshold it is used for.
+        ({"interval_seconds": float("nan")}, "interval_seconds must be a finite number"),
+        ({"cpu_percent_threshold": float("nan")}, "finite number"),
+        ({"memory_percent_threshold": float("nan")}, "finite number"),
+        ({"alert_cooldown_seconds": float("nan")}, "finite number"),
+        ({"alert_cooldown_seconds": float("inf")}, "finite number"),
+        ({"interval_seconds": 10**400}, "finite number"),
     ],
 )
 def test_invalid_monitor_values_are_rejected(

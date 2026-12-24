@@ -18,7 +18,9 @@ import psutil
 from daemon.config import MonitorSettings
 from daemon.logging_utils import log_event
 
-_PROCESS_ERRORS = (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess)
+# psutil passes on OS errors it does not recognize. One unreadable process must not
+# end the scan of all others.
+_PROCESS_ERRORS = (psutil.Error, OSError)
 
 
 @dataclass(frozen=True)
@@ -59,7 +61,7 @@ class ProcessMonitor:
             if snapshot is None or not self._selected(snapshot):
                 continue
             reasons = self._reasons(snapshot)
-            if not reasons:
+            if not reasons or _pid_was_reused(proc):
                 continue
             key = (snapshot.pid, round(snapshot.create_time, 3), tuple(reasons))
             previous = self._cooldown.get(key)
@@ -162,6 +164,16 @@ class ProcessMonitor:
         stale = [key for key, seen in self._cooldown.items() if now - seen > window]
         for key in stale:
             del self._cooldown[key]
+
+
+def _pid_was_reused(proc: psutil.Process) -> bool:
+    """Whether the PID now belongs to another process than the one psutil cached.
+
+    ``process_iter`` keeps one object per PID, and since psutil 6 it no longer notices
+    reuse by itself. Its creation time and CPU baseline are then those of the first
+    process. ``is_running`` notices, and makes the next scan start afresh.
+    """
+    return not proc.is_running() and psutil.pid_exists(proc.pid)
 
 
 def _matches(snapshot: ProcessSnapshot, tokens: tuple[str, ...]) -> bool:

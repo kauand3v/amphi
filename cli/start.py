@@ -42,20 +42,30 @@ def start_daemon(config_path: Path, *, timeout: float = 15.0) -> tuple[int, floa
     error_log = state_dir / "daemon.err.log"
     _rotate_if_large(error_log, config.logging.max_bytes)
     command = [sys.executable, "-m", "daemon.run", "--config", str(config.source_path)]
+    # ``-m`` puts the working directory first on the module search path. The caller's
+    # may be writable by someone else, whose ``daemon`` or ``yaml.py`` would then run
+    # with the caller's rights. The state directory was just checked to be private.
+    cwd = str(state_dir)
     # Private (0600, no symlink following on POSIX) like every other state file.
     with os.fdopen(open_private_file(error_log, os.O_WRONLY | os.O_APPEND), "ab") as err:
+        already_written = os.fstat(err.fileno()).st_size  # by earlier daemons
         if sys.platform == "win32":
-            process = subprocess.Popen(
-                command,
-                stdin=subprocess.DEVNULL,
-                stdout=err,
-                stderr=err,
-                close_fds=True,
-                creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP,
-            )
+            from daemon.platform.win_security import private_process_creation
+
+            with private_process_creation():  # nobody else may open the daemon process
+                process = subprocess.Popen(
+                    command,
+                    cwd=cwd,
+                    stdin=subprocess.DEVNULL,
+                    stdout=err,
+                    stderr=err,
+                    close_fds=True,
+                    creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP,
+                )
         else:
             process = subprocess.Popen(
                 command,
+                cwd=cwd,
                 stdin=subprocess.DEVNULL,
                 stdout=err,
                 stderr=err,
@@ -64,9 +74,12 @@ def start_daemon(config_path: Path, *, timeout: float = 15.0) -> tuple[int, floa
             )
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if process.poll() is not None:
-            detail = _tail(error_log)
-            raise DaemonControlError(f"daemon exited during startup: {detail}".rstrip())
+        exit_code = process.poll()
+        if exit_code is not None:
+            detail = _tail(error_log, already_written)
+            raise DaemonControlError(
+                f"daemon exited during startup: {detail or _silent_exit(exit_code, error_log)}"
+            )
         metadata = running_metadata(state_dir)
         if metadata is not None and _started_by(int(metadata["pid"]), process.pid):
             return int(metadata["pid"]), float(metadata["create_time"])
@@ -158,9 +171,18 @@ def _rotate_if_large(path: Path, max_bytes: int) -> None:
         return
 
 
-def _tail(path: Path) -> str:
+def _tail(path: Path, start: int) -> str:
+    """The end of what was written to ``path`` after byte ``start``."""
     try:
-        data = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
-    return data[-500:]
+        with path.open("rb") as handle:
+            handle.seek(start)
+            data = handle.read()
+    except OSError as exc:
+        return f"its error log could not be read: {exc}"
+    return data.decode("utf-8", errors="replace")[-500:].strip()
+
+
+def _silent_exit(exit_code: int, error_log: Path) -> str:
+    # Windows reports crashes as NTSTATUS values, which are only recognizable in hex.
+    code = f"{exit_code:#x}" if exit_code > 0xFFFF else str(exit_code)
+    return f"exit code {code}, and it wrote nothing to {error_log}"

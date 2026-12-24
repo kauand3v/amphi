@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
+import signal
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -54,6 +58,27 @@ def test_start_duplicate_status_stop_restart(config_file: Path) -> None:
     pid2, _ = start_daemon(config_file)
     assert pid2 != pid or running_metadata(config.daemon.state_dir) is not None
     assert stop_daemon(config_file) == "stopped"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no POSIX signals to send")
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGINT"])
+def test_a_termination_signal_is_a_clean_stop(config_file: Path, name: str) -> None:
+    """What systemd, a shutdown or Ctrl+C sends must not leave state behind."""
+    config = load_config(config_file)
+    pid, _ = start_daemon(config_file)
+    try:
+        os.kill(pid, getattr(signal, name))
+        deadline = time.monotonic() + 10
+        while running_metadata(config.daemon.state_dir) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert running_metadata(config.daemon.state_dir) is None
+        assert read_metadata(config.daemon.state_dir) is None
+    finally:
+        stop_daemon(config_file)
+    names = [e["event"] for e in _events(config.logging.file)]  # a busy host also logs alerts
+    assert (names[0], names[-1]) == ("daemon_started", "daemon_stopped")
+    assert "daemon_failed" not in names
+    assert not (config.daemon.state_dir / "stop.request").exists()
 
 
 def test_stop_when_not_running(config_file: Path) -> None:

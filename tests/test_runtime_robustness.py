@@ -524,12 +524,10 @@ def test_state_files_are_denied_to_a_principal_without_the_user_sid(
     assert stop_daemon(config_path) == "stopped"
 
 
-def _deny_actions_on(pid: int) -> None:
-    """Replace a test child's process DACL: the user keeps query rights only."""
+def set_process_dacl(pid: int, sddl: str) -> None:
+    """Replace the process DACL of a child started by the test."""
     import ctypes
     from ctypes import wintypes
-
-    from daemon.secure_fs import current_user_sid
 
     advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -565,8 +563,6 @@ def _deny_actions_on(pid: int) -> None:
     if not handle:
         raise ctypes.WinError(ctypes.get_last_error())
     descriptor = ctypes.c_void_p()
-    # PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE | READ_CONTROL, nothing else.
-    sddl = f"D:P(A;;0x121000;;;{current_user_sid()})"
     try:
         if not advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
             sddl, 1, ctypes.byref(descriptor), None
@@ -672,8 +668,11 @@ def test_real_os_access_denied_is_reported_and_audited(
     """The OS itself refuses the handle; Amphi reports and audits it, nothing happens."""
     import json
 
+    from daemon.secure_fs import current_user_sid
+
     child = spawn_child()
-    _deny_actions_on(child.pid)
+    # PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE | READ_CONTROL, nothing else.
+    set_process_dacl(child.pid, f"D:P(A;;0x121000;;;{current_user_sid()})")
     config = load_config(config_path)
     with se_debug_privilege_disabled():
         with pytest.raises(AccessDeniedError, match="access denied"):

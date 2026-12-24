@@ -22,6 +22,7 @@ from daemon.logging_utils import configure_audit_logging, log_event, shutdown_au
 from daemon.platform import Controller, get_controller
 from daemon.platform.base import (
     AccessDeniedError,
+    AuthorizationError,
     ContainmentError,
     ProcessIdentity,
     ProtectedProcessError,
@@ -41,6 +42,18 @@ class IsolationResult:
     dry_run: bool
 
 
+def is_elevated() -> bool | None:
+    """True as root or with an elevated administrator token. None if Windows cannot say."""
+    if sys.platform == "win32":
+        import ctypes
+
+        try:
+            return bool(ctypes.windll.shell32.IsUserAnAdmin())
+        except (AttributeError, OSError):
+            return None
+    return os.geteuid() == 0
+
+
 def actor_identity() -> dict[str, object]:
     """Who is asking: OS user, privilege, CLI PID and host. Never secrets or env vars."""
     try:
@@ -54,18 +67,18 @@ def actor_identity() -> dict[str, object]:
         "actor_user": user,
         "actor_pid": os.getpid(),
         "actor_host": socket.gethostname(),
+        "actor_elevated": is_elevated(),
     }
     if sys.platform == "win32":
-        import ctypes
+        from daemon.platform.win_security import effective_user_sid
 
         try:
-            actor["actor_elevated"] = bool(ctypes.windll.shell32.IsUserAnAdmin())
-        except (AttributeError, OSError):
-            actor["actor_elevated"] = None
+            actor["actor_sid"] = effective_user_sid()
+        except OSError:
+            actor["actor_sid"] = None  # recorded as unknown; the action itself is refused
     else:
         actor["actor_uid"] = os.getuid()
         actor["actor_euid"] = os.geteuid()
-        actor["actor_elevated"] = os.geteuid() == 0
     return actor
 
 
@@ -83,6 +96,16 @@ def _result_for(exc: ContainmentError) -> str:
     if isinstance(exc, AccessDeniedError):
         return "access_denied"
     return "failed"
+
+
+def _denial_fields(exc: ContainmentError) -> dict[str, object]:
+    """Which layer denied access, and whose process it was when Amphi knows."""
+    fields: dict[str, object] = {}
+    if isinstance(exc, AccessDeniedError):
+        fields["denied_by"] = exc.denied_by
+    if isinstance(exc, AuthorizationError) and exc.target_owner_sid is not None:
+        fields["target_owner_sid"] = exc.target_owner_sid
+    return fields
 
 
 def isolate_process(
@@ -135,6 +158,7 @@ def isolate_process(
                 target_pid=pid,
                 result=_result_for(exc),
                 error=str(exc),
+                **_denial_fields(exc),
             )
             raise
 
@@ -173,7 +197,7 @@ def isolate_process(
                 f"{action} not performed",
                 result=_result_for(exc),
                 error=str(exc),
-                **identity.as_record(),
+                **{**identity.as_record(), **_denial_fields(exc)},
             )
             raise
         except Exception as exc:
@@ -187,13 +211,19 @@ def isolate_process(
             )
             raise ContainmentError(f"{action} failed for PID {pid}: {exc}") from exc
 
-        record(
-            logging.INFO,
-            "containment_completed",
-            f"{action} completed",
-            result="success",
-            **identity.as_record(),
-        )
+        try:
+            record(
+                logging.INFO,
+                "containment_completed",
+                f"{action} completed",
+                result="success",
+                **identity.as_record(),
+            )
+        except Exception as exc:
+            raise ContainmentError(
+                f"{action} WAS applied to PID {pid}, but the audit record of its completion "
+                f"could not be written: {exc}"
+            ) from exc
         return IsolationResult(identity, action, action_id, False)
     finally:
         shutdown_audit_logging()
