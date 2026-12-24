@@ -40,7 +40,7 @@ bigger.
    OS-mediated authenticated local IPC. Read-only telemetry methods separated from any response
    method.
 7. **Control plane and console integration.** The console (currently demo data only, on the
-   unmerged `kauand3v-amphi-foundation-agent` branch) connects only after 6 provides an
+   unpublished `kauand3v-amphi-foundation-agent` branch) connects only after 6 provides an
    authenticated API. No privileged action from a browser build.
 8. **OTLP and infrastructure integrations.** OTLP ingestion (read-only shadow mode first),
    database connectors, read-only OT/sensor ingestion (Modbus, MQTT, OPC UA).

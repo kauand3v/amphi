@@ -1,10 +1,11 @@
 # Licensing: decision needed from the owner
 
-**Current situation (verified 16 Dec 2026):** no `LICENSE` file exists in any tree (GitHub
-`main`, the Cursor tree, the local rewrite, the Copilot branch). `pyproject.toml` declares no
-license. Without a license, the default is "all rights reserved": others may view the public
-GitHub repository but have no right to use, modify or redistribute it, and outside
-contributions have no clear terms. Nothing has been selected or published in this recovery.
+**Current situation (verified 24 Dec 2026):** no `LICENSE` file exists on any published
+branch, and none was in the other copies on 16 Dec 2026 (the Cursor tree, the local rewrite,
+the Copilot branch). `pyproject.toml` declares no license. Without a license, the default is
+"all rights reserved": others may view the public GitHub repository but have no right to
+use, modify or redistribute it, and outside contributions have no clear terms. No license
+has been selected.
 
 | | Proprietary | MIT | Apache 2.0 |
 |---|---|---|---|
@@ -18,9 +19,9 @@ contributions have no clear terms. Nothing has been selected or published in thi
 
 Other things to weigh:
 
-* **Repository visibility.** The GitHub repository is public. If the code should stay
-  proprietary, make the repository private or add a proprietary notice before pushing the
-  recovered code.
+* **Repository visibility.** The GitHub repository is public, and the recovered code is on its
+  branch `recovery/restore-main` since 24 Dec 2026. If the code should stay proprietary, make the
+  repository private or add a proprietary notice.
 * **Open core.** A common split is an Apache-2.0 agent with a proprietary control plane and
   console. That keeps adoption for the agent while protecting the commercial parts.
 * **Dependencies.** Runtime dependencies (psutil: BSD-3, PyYAML: MIT, Typer: MIT) are

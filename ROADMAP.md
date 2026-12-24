@@ -12,18 +12,26 @@ machine, it has been run on one. An item that is dropped stays here with the rea
 * Recover the working code from the placeholder tree, with packaging and strict configuration.
 * Audited manual containment that protects itself and the system.
 * Private state and log files on Linux and Windows.
-* Lint, types and tests on Ubuntu and Windows with Python 3.10 to 3.13 in GitHub Actions, passed on
-  `596d4cc`. Python 3.14 and the wheel job were added later and have not run there.
+* Host inventory and drift from an approved inventory.
+* Protection between standard users on Windows. It passed 71 of 71 checks with two real users in GitHub
+  Actions on `92612d2`, where the same job had failed on `596d4cc`.
+* Every GitHub Actions job on `92612d2`, 24 Dec 2026: [15 of 15 passed](https://github.com/kauand3v/amphi/actions/runs/51477347609).
+  They are lint, types, tests on Ubuntu and Windows with Python 3.10 to 3.14, a built wheel on both, and
+  the check with two real users on both.
 
 ## In progress
 
-* Prove the work under *Unreleased* in the [changelog](CHANGELOG.md) on Windows and in GitHub Actions. It
-  is tested on Linux in a container only.
+* Windows: `amphi start` opens a visible terminal window when Amphi is installed in a virtual
+  environment. Not fixed.
+* A failed `amphi start` can leave a daemon running. Found on Windows; the cause is in code that Linux
+  uses too. Not fixed.
 * Windows: make a scan faster on a PC with many processes, so that it fits in the interval and
   `amphi stop` does not give up too early.
-* Windows per-user boundary: written, and passed once with two real users on one Windows 11 PC. It must
-  pass in GitHub Actions, where the job failed on `596d4cc`.
-* Replace the placeholder tree on `main` with the working code.
+* A complete test run of this version on a Windows 11 PC. GitHub Actions covers Windows Server only.
+* Amphi Product Experience: the welcome screen and the product build. Its final tests are incomplete. The
+  build and its only backup are on the owner's PC, not in this repository.
+* The final recovery report. It is incomplete, and not in this repository.
+* Replace the placeholder tree on `main` with the working code, which is on `recovery/restore-main`.
 * Keep documentation and code in sync ([status](docs/DOCUMENTATION_STATUS.md)).
 
 ## Planned
@@ -51,12 +59,11 @@ The seven capability pillars, the customer profiles and the built-environment wo
 | Item | Waiting for |
 |---|---|
 | Validation on a real Linux server | A server to run it on |
-| This version on Windows, and `cross-user-windows` in GitHub Actions | Results from the Windows PC, and from GitHub after this version is pushed |
 | A check as a real elevated Windows administrator | An elevated session on a Windows machine |
 | Public distribution | The owner's choice of a [license](docs/licensing.md), and an address for security reports |
 | What root may do to other users' processes on Linux | The owner's decision. Windows refuses, Linux allows |
 | Dropping Python 3.10, which has had no security updates since October 2026 | The owner's decision |
-| The welcome screen and the product build, which are not in this repository | The owner's decision, and the PC that holds the build |
+| Publishing the Amphi Product Experience | Its final tests, the PC that holds the build, and the owner's decision |
 
 Running the documentation check in its own CI job, or before each commit, is a separate decision for the
 owner. Neither is set up.

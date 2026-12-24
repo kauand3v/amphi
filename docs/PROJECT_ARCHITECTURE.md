@@ -333,11 +333,14 @@ flowchart TB
   scanerr["A scan raises"] --> logged["internal_error in the event log"] --> goon["The daemon scans again<br/>after the interval"]
   fatal["Any other error in the daemon"] --> failed["daemon_failed in the event log,<br/>metadata removed, lock released"] --> restart
   startup["The daemon exits while starting"] --> tail["amphi start prints the end of<br/>daemon.err.log, or the exit code"] --> restart
-  slow["No metadata within 15 s"] --> request["amphi start writes a stop request<br/>and reports a timeout"] --> restart
+  slow["No metadata within 15 s"] --> request["amphi start writes a stop request<br/>and reports a timeout"] --> late{"Does the daemon<br/>come up later?"}
+  late -- no --> restart
+  late -- yes --> orphan["Known fault: it deletes the stop request<br/>and keeps running"] --> stopit(["The operator runs amphi status,<br/>then amphi stop"])
   killed["The daemon is killed"] --> stale["daemon.json stays; status calls it stale"] --> restart
   restart(["The operator runs amphi start,<br/>which clears what was left"])
   recycled["The recorded PID belongs<br/>to another process now"] --> ignored["Creation times differ:<br/>treated as stopped, never signalled"] --> restart
   unsafe["State or log path is a link, or<br/>others may write to it"] --> nofix["InsecurePathError; the folder is not changed"] --> person(["The operator corrects it"])
 ```
 
-Nothing restarts the daemon automatically: there is no service installer or supervisor yet.
+Nothing restarts the daemon automatically: there is no service installer or supervisor yet. The known
+fault, and another one on Windows, are in the [security notes](security.md#remaining-risks).

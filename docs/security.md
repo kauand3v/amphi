@@ -1,6 +1,6 @@
 # Amphi security notes (Phase 0.5)
 
-Scope: the code in this repository as of 23 Dec 2026. Amphi is a single-host lab tool for one
+Scope: the code in this repository as of 24 Dec 2026 (`92612d2`). Amphi is a single-host lab tool for one
 trusted administrator. It is not production-ready and must not be exposed to other users.
 
 ## Trust model
@@ -97,11 +97,13 @@ leaves a short window.
    service account, no service installers, no signed builds (audit S12).
 2. Logs and audit records are local, not tamper-evident and not forwarded. A local admin can
    edit or delete them.
-3. GitHub Actions run 50966548768 (commit `596d4cc`, 22 Dec 2026) passed lint, pytest on Ubuntu
-   and Windows with Python 3.10 to 3.13, and the Linux cross-user job. The Windows cross-user job
-   failed 7 checks: the second user ended the owner's daemon and killed the owner's process with
-   `amphi isolate`. The per-user boundary above was written afterwards and has not run there.
-   Fixes R1 to R5 have not run on Windows at all. Nothing has been tested on a real fleet host.
+3. Nothing has been tested on a real server or fleet host. The evidence is from GitHub Actions and
+   containers. [Run 51477347609](https://github.com/kauand3v/amphi/actions/runs/51477347609)
+   (commit `92612d2`, 24 Dec 2026) passed all 15 jobs, with fixes R1 to R5 and the per-user boundary
+   above. Its Windows cross-user job passed 71 of 71 checks. The same job had failed 7 checks in run
+   50966548768 (commit `596d4cc`, 22 Dec 2026), before the boundary was written: the second user ended
+   the owner's daemon and killed the owner's process with `amphi isolate`. On Windows the tests of R2,
+   which need a symbolic link, were skipped; junctions are tested.
 
 **Acceptable Phase-0 limitations (documented, not fixed)**
 
@@ -125,7 +127,7 @@ leaves a short window.
     (`test_state_files_are_denied_to_a_principal_without_the_user_sid`) checks this with a
     real OS access check, but it is not a second account. The real two-account test is
     `scripts/windows_cross_user_check.ps1` (CI job `cross-user-windows`). It passed on one
-    Windows 11 PC with Python 3.12 on 2026-12-22.
+    Windows 11 PC on 2026-12-22 and in GitHub Actions on 2026-12-24, both with Python 3.12.
 11. Whoever can write the state directory can stop the daemon (S8). Amphi now refuses a
     group- or world-writable state directory, so on POSIX that is the owner and root.
 12. The real cross-user tests (`scripts/cross_user_check.sh`,
@@ -148,6 +150,17 @@ leaves a short window.
     Whoever can replace a parent directory can therefore redirect Amphi's files. Keep the
     configuration and its parent directories writable only by the operator.
 18. A key that appears twice in `amphi.yaml` is not reported; the last value wins.
+
+**Open faults of `amphi start` (not fixed)**
+
+19. Windows, virtual environments: `amphi start` opens a visible terminal window that hosts the daemon
+    and stays open after the daemon ends. Found on a Windows 11 PC. GitHub Actions does not look for
+    windows, so its result says nothing about this.
+20. A failed start can leave a daemon running. After 15 seconds without PID metadata, `amphi start`
+    writes a stop request and reports a timeout. A daemon that comes up later deletes that request in
+    `daemon/run.py`, before it publishes its metadata, and keeps running although the operator was told
+    that the start failed. Found on Windows. The code is the same on Linux, where a start slowed down on
+    purpose did it too (24 Dec 2026). `amphi status` shows such a daemon and `amphi stop` ends it.
 
 ## Reporting
 

@@ -351,7 +351,7 @@ The expansion should extend one shared platform rather than create a separate en
 | Shared component | Intended responsibility | Current implementation boundary |
 |---|---|---|
 | **Core Engine** | Coordinate application startup, lifecycle, module registration, and shared execution contracts. | The local Python CLI and daemon provide a narrow starting point; a generalized core engine is planned. |
-| **CLI** | Provide a consistent administrative interface for monitoring, security, policy, devices, databases, diagnostics, and incident workflows. | `start`, `status`, and `isolate` are the current command surface. The broader command groups are planned below. |
+| **CLI** | Provide a consistent administrative interface for monitoring, security, policy, devices, databases, diagnostics, and incident workflows. | `start`, `stop`, `status`, `isolate`, `inventory`, and `drift` are the current command surface. The broader command groups are planned below. |
 | **Monitoring Engine** | Collect and normalize supported system, process, service, network, filesystem, hardware, and database signals. | Limited process snapshots through `psutil` are implemented; the other collection domains are planned. |
 | **Event Engine** | Define a versioned event schema and process events through a consistent pipeline. | Basic structured threshold events and JSONL output exist; a dedicated normalized event pipeline is planned. |
 | **Alert Engine** | Apply alert rules, cooldowns, routing, and notification integrations. | Local threshold logging and cooldown behavior exist; notification routing and integrations are planned. |
@@ -1054,11 +1054,11 @@ Differential Privacy may be evaluated for specific aggregate-data use cases, but
 | Risk or limitation | Current reality | Required direction |
 |---|---|---|
 | Privileged process control | Manual suspend/kill can disrupt a critical process. | Protected-process policy, stable process identity, approvals, and recovery tests. |
-| PID reuse | A PID alone is not a durable process identity. | Revalidate process creation time and identity immediately before action. |
+| PID reuse | A PID alone is not a durable process identity. Creation time and identity are checked again immediately before an action. | Keep this check in every future response path. |
 | Permission boundaries | Some processes cannot be inspected or controlled by the current account. | Explicit capability reporting and least-privilege deployment guidance. |
 | False positives | CPU and memory thresholds can flag legitimate workloads. | Baselines, context, correlation, and calibrated rules. |
 | Telemetry gaps | Current file metric is only an open-file snapshot. | Native event collectors and documented coverage. |
-| Platform parity | Windows code exists but has not been validated on Windows in this verification. | Windows CI and real-host integration testing. |
+| Platform parity | The automated tests pass on Windows Server in CI. Faults on Windows 11 are open; see the [README](../README.md#known-limitations). | Real-host integration testing. |
 | Agent tampering | No signed update, remote attestation, or full self-protection mechanism exists. | Signed artifacts, secure update design, and tamper-evident checks. |
 | Central management | No remote control plane or tenant model exists. | Authenticated agent registration and strict tenant isolation. |
 | Evidence integrity | Local JSONL logs are not immutable by themselves. | Remote forwarding, append-only or hash-chained evidence, and controlled access. |
@@ -1088,7 +1088,7 @@ The roadmap is dependency-driven. The six customer profiles should be built on t
 | Phase | Focus | Main deliverables | Status |
 |---|---|---|---|
 | **Phase 0 — Functional MVP** | Local monitoring and manual containment | Python CLI, daemon, YAML, psutil snapshots, JSONL, Linux/Windows adapters, manual suspend/kill. | **Recovered in Phase 0.5; see README status table.** |
-| **Phase 1 — Core Hardening** | Reliability and safe foundations | Automated tests, Windows validation, stable process identity checks, protected processes, daemon lifecycle improvements, packaging, CI, threat model, benchmarks. | Planned / next priority |
+| **Phase 1 — Core Hardening** | Reliability and safe foundations | Automated tests, Windows validation, stable process identity checks, protected processes, daemon lifecycle improvements, packaging, CI, threat model, benchmarks. | In progress; see the [roadmap](../ROADMAP.md) |
 | **Phase 2 — Telemetry Expansion** | Deeper host visibility | Linux eBPF research/collector, Windows ETW collector, network and filesystem events, service/container context, capability reporting. | Planned |
 | **Phase 3 — Detection and Policy** | From thresholds to context | Normalized event schema, rule engine, behavioral baselines, correlation, policy profiles, dry-run, alert quality metrics. | Planned |
 | **Phase 4 — Control Plane** | Multi-agent management | Agent identity, authenticated transport, inventory, heartbeat, API, database, tenant isolation, policy distribution, operator access. | Planned |

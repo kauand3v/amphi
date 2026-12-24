@@ -66,10 +66,15 @@ feature inventory the same one:
 |---|---|
 | IMPLEMENTED | The code exists |
 | TESTED | Its tests passed on that platform against this source. A container or CI runner counts |
-| VALIDATED | TESTED, and also run on a real machine of that platform |
+| CI-VERIFIED | TESTED, in a GitHub Actions run of this source on that platform. In the inventory it goes in the row *CI*, because the check does not know it as a *Status* |
+| IN PROGRESS | Partly implemented, or waiting for validation |
+| PLANNED | There is no code |
+
+No status says that a feature is ready for production. Known faults go in README *Known limitations* and
+`docs/security.md`, also when every test passes.
 
 When the source of a feature changes, its older evidence no longer counts: a platform where the tests
-have not run again goes back to IMPLEMENTED.
+have not run again goes back to IMPLEMENTED, and CI-VERIFIED needs a new run.
 
 ## 5. Check
 

@@ -79,6 +79,7 @@ Every tracked or new file that Git does not ignore.
 │   ├── security.md
 │   └── vision.md
 ├── reports/
+│   ├── CI_RESULTS.md
 │   ├── DOCUMENTATION_SYNCHRONIZATION_REPORT.md
 │   ├── IMPLEMENTATION_COMPARISON.md
 │   ├── RECOVERY_REPORT.md
@@ -292,8 +293,10 @@ The documentation check has no job of its own. The pytest suite in `test` includ
 
 ## Branches
 
-Checked on 2026-12-23 against `origin`:
+Checked on 2026-12-24 against `origin`:
 
-* `windows-validation/runtime` (`596d4cc`) has the newest published code.
+* `recovery/restore-main` (`92612d2`) has the newest published code, which this page describes. It is
+  three commits ahead of the next branch.
+* `windows-validation/runtime` (`596d4cc`) has the version before the recovery.
 * `main` (`41a0a61`) still has the original placeholder tree: 124 files, of which 99 are empty and
   21 hold one byte. None of it is described here.
