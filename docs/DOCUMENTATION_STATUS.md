@@ -32,6 +32,7 @@ Which documents describe the present, and how they are kept true.
 | [Security validation](../reports/SECURITY_VALIDATION.md) | record | Security review of 2026-12-23 and 24 | Never |
 | [Test results](../reports/TEST_RESULTS.md) | record | Every run of 2026-12-23 and 24, and what was skipped | Never; a new run gets a new report |
 | [CI results](../reports/CI_RESULTS.md) | record | The GitHub Actions run of 2026-12-24, and what it skipped | Never; a new run gets a new report |
+| [CI results, 2026-12-25](../reports/CI_RESULTS_2026-12-25.md) | record | The runs that tested the `amphi start` fix, on GitHub and on a Windows 11 PC | Never; a new run gets a new report |
 | [Remaining blockers](../reports/REMAINING_BLOCKERS.md) | record | What stood between the code and a release, 2026-12-24 | Never; [ROADMAP](../ROADMAP.md) has the current state |
 | [Synchronization report](../reports/DOCUMENTATION_SYNCHRONIZATION_REPORT.md) | record | The last full documentation audit | Rewritten by the next full audit |
 

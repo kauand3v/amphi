@@ -1,8 +1,7 @@
 # Amphi security notes (Phase 0.5)
 
-Scope: the code in this repository as of 25 Dec 2026, which is `92612d2` and the change to `amphi start`.
-Amphi is a single-host lab tool for one trusted administrator. It is not production-ready and must not be
-exposed to other users.
+Scope: the code in this repository as of 25 Dec 2026 (`c744e24`). Amphi is a single-host lab tool for one
+trusted administrator. It is not production-ready and must not be exposed to other users.
 
 ## Trust model
 
@@ -121,13 +120,12 @@ leaves a short window.
 2. Logs and audit records are local, not tamper-evident and not forwarded. A local admin can
    edit or delete them.
 3. Nothing has been tested on a real server or fleet host. The evidence is from GitHub Actions and
-   containers. [Run 51477347609](https://github.com/kauand3v/amphi/actions/runs/51477347609)
-   (commit `92612d2`, 24 Dec 2026) passed all 15 jobs, with fixes R1 to R5 and the per-user boundary
+   containers, and from one Windows 11 PC. [Run 51821231589](https://github.com/kauand3v/amphi/actions/runs/51821231589)
+   (commit `c744e24`, 25 Dec 2026) passed all 15 jobs, with fixes R1 to R5 and the per-user boundary
    above. Its Windows cross-user job passed 71 of 71 checks. The same job had failed 7 checks in run
    50966548768 (commit `596d4cc`, 22 Dec 2026), before the boundary was written: the second user ended
    the owner's daemon and killed the owner's process with `amphi isolate`. On Windows the tests of R2,
-   which need a symbolic link, were skipped; junctions are tested. The change to `amphi start` of
-   25 Dec 2026 is newer than that run and has been tested on Linux only.
+   which need a symbolic link, were skipped; junctions are tested.
 
 **Acceptable Phase-0 limitations (documented, not fixed)**
 

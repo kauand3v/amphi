@@ -21,19 +21,19 @@ written to an audit log. Amphi can also save an inventory of the host and show w
 
 ## Status
 
-Checked on 24 Dec 2026:
+Checked on 25 Dec 2026:
 
 * **Where the code is.** On the branch `recovery/restore-main`. Three commits (`bc706dc`, `001d1e6`
-  and `92612d2`) restored it on that day, pushed without force. The default branch `main` was not
+  and `92612d2`) restored it on 24 Dec 2026, pushed without force. The default branch `main` was not
   changed. It is still at `41a0a61`, an older tree in which almost every source file is empty, so a
   plain `git clone` does not give you a working Amphi.
 * **What was checked.** All 15 GitHub Actions jobs
-  [passed on `92612d2`](https://github.com/kauand3v/amphi/actions/runs/51477347609), on Ubuntu and on
+  [passed on `c744e24`](https://github.com/kauand3v/amphi/actions/runs/51821231589), on Ubuntu and on
   Windows Server. One of them uses two real accounts to check that a Windows user cannot control the
   daemon and processes of another. It had failed on an earlier version, `596d4cc`.
-* **What changed after that run.** A failed `amphi start` no longer leaves a daemon running. See
-  [When a start fails](#when-a-start-fails). This change passed all tests in a Linux container on
-  25 Dec 2026. It has not run on Windows or in GitHub Actions yet.
+* **What changed last.** A failed `amphi start` no longer leaves a daemon running. See
+  [When a start fails](#when-a-start-fails). This change is on the branch
+  `windows-validation/start-lifecycle` and is not merged yet.
 * **What is still broken.** `amphi start` opens a visible terminal window on Windows. See
   [Known limitations](#known-limitations).
 * **What is not finished.** The Amphi Product Experience and the final recovery report. Neither is in
@@ -54,8 +54,8 @@ not been run on a real server, or for a long time on a busy host.
 
 | Capability | Linux | Windows | Notes |
 |---|---|---|---|
-| CLI `start`, `stop`, `status`, `isolate` | TESTED ¹ | IMPLEMENTED ¹, one open fault in `start` | Typer, `amphi` entry point |
-| Detached daemon: one instance, PID and creation-time metadata, stale-state cleanup, clean stop, nothing left after a failed start | TESTED ¹ | IMPLEMENTED ¹ | `amphi stop` leaves a stop request in the state directory. On Linux, SIGTERM and SIGINT also stop it cleanly |
+| CLI `start`, `stop`, `status`, `isolate` | CI-VERIFIED | CI-VERIFIED ¹, one open fault in `start` | Typer, `amphi` entry point |
+| Detached daemon: one instance, PID and creation-time metadata, stale-state cleanup, clean stop, nothing left after a failed start | CI-VERIFIED | CI-VERIFIED | `amphi stop` leaves a stop request in the state directory. On Linux, SIGTERM and SIGINT also stop it cleanly |
 | Strict YAML configuration | CI-VERIFIED | CI-VERIFIED | Unknown keys and unusable values are errors |
 | CPU and memory thresholds per process, with alert cooldown | CI-VERIFIED | CI-VERIFIED | Polling with psutil. Processes shorter than the interval are missed |
 | Open-file count on alert | CI-VERIFIED | CI-VERIFIED | Only for processes that crossed a threshold |
@@ -69,8 +69,7 @@ not been run on a real server, or for a long time on a busy host.
 | Host inventory and drift (`amphi inventory`, `amphi drift`) | CI-VERIFIED | CI-VERIFIED | This host, on demand. Services on Windows only |
 | macOS | Not supported | | Monitoring may work; containment refuses |
 
-¹ CI-VERIFIED on `92612d2`. `amphi start` was changed after that run, so it needs a new one. No test
-looks for a window on the screen.
+¹ No test looks for a window on the screen, so the run says nothing about the open fault.
 
 ² On Windows the tests that put a symbolic link at a configured path were skipped, because creating
 one needs a privilege. The tests with a junction and with unsafe access lists passed.
@@ -84,7 +83,7 @@ evidence.
 |---|---|---|
 | Linux | GitHub Actions on Ubuntu 26.04 and a container, Python 3.10 to 3.14 | A real server |
 | Windows Server 2025 | GitHub Actions, Python 3.10 to 3.14 | A real server |
-| Windows 11 | None complete. An earlier version passed the two-user check on one PC on 22 Dec 2026 | A full test run, and the terminal window that `amphi start` opens fixed |
+| Windows 11 | All tests on one PC, Python 3.12, 25 Dec 2026. An earlier version passed the two-user check there on 22 Dec 2026 | Other Python versions, and the terminal window that `amphi start` opens fixed |
 | macOS | None | Not supported |
 
 The numbers are under [Testing](#testing).
@@ -282,7 +281,7 @@ logs, or use Amphi on your processes:
 * On Linux, the kernel already refuses to signal another user's process, and the state and log files
   are private. Root can act on any user's process that is not protected.
 
-GitHub Actions checks this on both systems with two temporary users. On `92612d2` all 71 checks passed
+GitHub Actions checks this on both systems with two temporary users. On `c744e24` all 71 checks passed
 on Windows and all 31 on Linux. On `596d4cc`, before the fix, 7 of the Windows checks failed.
 
 **What it does not protect against.** An administrator, root or SYSTEM, and any other program that
@@ -342,8 +341,8 @@ None of these is fixed.
   only backup are on the owner's computer, not in this repository, so nothing here describes or
   proves it.
 * **The final recovery report is incomplete** and not in this repository. The dated reports in `reports/`
-  are, but all except [CI_RESULTS.md](reports/CI_RESULTS.md) were written before the GitHub Actions run,
-  so where they call Windows or CI unproven, they are out of date.
+  are, but all except the two with CI results were written before the first complete GitHub Actions run, so
+  where they call Windows or CI unproven, they are out of date.
 
 ### Limits of this version
 
@@ -383,22 +382,19 @@ On Windows, `scripts/windows_cross_user_check.ps1` does the same from an elevate
 
 | Where | Version | Result |
 |---|---|---|
-| [GitHub Actions](https://github.com/kauand3v/amphi/actions/runs/51477347609), Ubuntu 26.04, Python 3.10 to 3.14 | `92612d2`, 24 Dec 2026 | 222 passed, 21 skipped on each |
-| The same run, Windows Server 2025, Python 3.10 to 3.14 | `92612d2`, 24 Dec 2026 | 238 passed, 26 skipped on each |
-| The same run, two real users, Python 3.12 | `92612d2`, 24 Dec 2026 | Linux: 31 of 31 checks passed. Windows: 71 of 71 |
-| The same run, lint, types, and a built wheel on both systems | `92612d2`, 24 Dec 2026 | Passed |
-| Linux container, Python 3.10 to 3.14, as root; 3.11 to 3.13 also as a normal user | The same code, 24 Dec 2026 | 222 passed, 21 skipped on each |
-| Linux container, Python 3.10 to 3.14, as root | With the change to `amphi start`, 25 Dec 2026 | 257 passed, 24 skipped on each |
-| Linux container, Python 3.12, as a normal user | The same code, 25 Dec 2026 | 256 passed, 25 skipped |
-| Linux container, two real users, Python 3.12 | The same code, 25 Dec 2026 | 31 of 31 checks passed |
-| Windows, all tests | With the change to `amphi start` | **Not proven**: not run yet |
-| Windows 11 PC, all tests | `92612d2` | **Not proven**: no complete run yet |
+| [GitHub Actions](https://github.com/kauand3v/amphi/actions/runs/51821231589), Ubuntu 26.04, Python 3.10 to 3.14 | `c744e24`, 25 Dec 2026 | 257 passed, 25 skipped on each |
+| The same run, Windows Server 2025, Python 3.10 to 3.14 | `c744e24`, 25 Dec 2026 | 269 passed, 34 skipped on each |
+| The same run, two real users, Python 3.12 | `c744e24`, 25 Dec 2026 | Linux: 31 of 31 checks passed. Windows: 71 of 71 |
+| The same run, lint, types, and a built wheel on both systems | `c744e24`, 25 Dec 2026 | Passed |
+| Linux container, Python 3.10 to 3.14, as root | The same code, 25 Dec 2026 | 258 passed, 24 skipped on each |
+| Windows 11 PC, Python 3.12, not as administrator | `e68ef69`, the same code before the last correction of a test, 25 Dec 2026 | 268 passed, 35 skipped |
 | Windows 11 PC, two real users, Python 3.12 | `596d4cc` with the fix, 22 Dec 2026 | 71 of 71 checks passed |
 | GitHub Actions, Windows, two real users | `596d4cc`, 22 Dec 2026 | **Failed**: 7 checks. Fixed since |
 
 46 of the tests are about the documentation check, not about Amphi. Most skipped tests belong to the
 other operating system. What was skipped on each system and why is in
-[reports/CI_RESULTS.md](reports/CI_RESULTS.md), and the container runs are in
+[reports/CI_RESULTS_2026-12-25.md](reports/CI_RESULTS_2026-12-25.md), together with the runs on the
+Windows 11 PC. Earlier runs are in [reports/CI_RESULTS.md](reports/CI_RESULTS.md) and
 [reports/TEST_RESULTS.md](reports/TEST_RESULTS.md).
 
 Run `python scripts/check_docs.py` by hand after a change. Nothing runs it before a commit. The pytest

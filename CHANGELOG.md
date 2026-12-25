@@ -8,10 +8,9 @@ entry when `cli/`, `daemon/`, `config/` or `pyproject.toml` changes.
 
 ## Unreleased
 
-On `92612d2` all 15 GitHub Actions jobs [passed](https://github.com/kauand3v/amphi/actions/runs/51477347609),
-on Ubuntu and Windows Server. The change to `amphi start` listed under *Fixed* is newer: it was tested on
-Linux only. There is no complete test run on a Windows 11 PC yet. One fault of `amphi start` on Windows is
-open: see [Known limitations](README.md#known-limitations).
+On `c744e24` all 15 GitHub Actions jobs [passed](https://github.com/kauand3v/amphi/actions/runs/51821231589),
+on Ubuntu and Windows Server. All tests also passed on a Windows 11 PC, with Python 3.12. One fault of
+`amphi start` on Windows is open: see [Known limitations](README.md#known-limitations).
 
 ### Added
 

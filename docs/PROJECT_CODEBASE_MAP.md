@@ -81,6 +81,7 @@ Every tracked or new file that Git does not ignore.
 │   └── vision.md
 ├── reports/
 │   ├── CI_RESULTS.md
+│   ├── CI_RESULTS_2026-12-25.md
 │   ├── DOCUMENTATION_SYNCHRONIZATION_REPORT.md
 │   ├── IMPLEMENTATION_COMPARISON.md
 │   ├── RECOVERY_REPORT.md
@@ -301,8 +302,9 @@ The documentation check has no job of its own. The pytest suite in `test` includ
 
 Checked on 2026-12-25 against `origin`:
 
-* `recovery/restore-main` (`9869932`) has the newest published code. Its code is that of `92612d2`. It is
-  four commits ahead of the next branch. The change to `amphi start` that this page describes is newer.
+* `windows-validation/start-lifecycle` has the newest code, which this page describes. It is
+  `recovery/restore-main` and the change to `amphi start`, and is not merged yet.
+* `recovery/restore-main` (`9869932`) has the recovered code, as tested on `92612d2`.
 * `windows-validation/runtime` (`596d4cc`) has the version before the recovery.
 * `main` (`41a0a61`) still has the original placeholder tree: 124 files, of which 99 are empty and
   21 hold one byte. None of it is described here.

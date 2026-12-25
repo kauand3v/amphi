@@ -17,13 +17,12 @@ The README uses the same words, except that it writes CI-VERIFIED in place of TE
 | PLANNED | There is no code. |
 
 `scripts/check_docs.py` does not know CI-VERIFIED yet, so it has a row of its own, *CI*, next to *Status*.
-All of them come from one run: [51477347609](https://github.com/kauand3v/amphi/actions/runs/51477347609),
-commit `92612d2`, on Ubuntu 26.04 and Windows Server 2025.
+All of them come from one run: [51821231589](https://github.com/kauand3v/amphi/actions/runs/51821231589),
+commit `c744e24`, on Ubuntu 26.04 and Windows Server 2025.
 
 *Last verified* is the day the tests last ran against the source as it is now. The runs are listed
 in the README under [Testing](../README.md#testing). What was skipped and why is in
-[CI_RESULTS.md](../reports/CI_RESULTS.md) and, for the containers, in
-[TEST_RESULTS.md](../reports/TEST_RESULTS.md).
+[CI_RESULTS_2026-12-25.md](../reports/CI_RESULTS_2026-12-25.md).
 
 ## Built
 
@@ -31,15 +30,15 @@ in the README under [Testing](../README.md#testing). What was skipped and why is
 
 | Field | Value |
 |---|---|
-| Status | TESTED (Linux), IMPLEMENTED (Windows) |
-| CI | On `92612d2`. The change to `amphi start` of 2026-12-25 needs a new run |
+| Status | TESTED (Linux), TESTED (Windows) |
+| CI | CI-VERIFIED (Linux, Windows) |
 | Source | `cli/{main,start}.py`, `daemon/{run,state}.py`, `daemon/platform/launch.py` |
 | Interface | `amphi start`, `amphi stop`, `amphi status`, `python -m daemon.run --config PATH` |
 | Configuration | `daemon.state_dir` |
 | Tests | `tests/test_lifecycle.py::test_start_duplicate_status_stop_restart`, `tests/test_runtime_robustness.py::test_concurrent_start_attempts_produce_one_daemon`, `tests/test_runtime_robustness.py::test_hard_killed_daemon_does_not_block_restart`, `tests/test_state.py::test_lock_is_exclusive_and_released`, `tests/test_security_regressions.py::test_daemon_does_not_import_code_from_the_current_directory`, `tests/test_operator_safety.py::test_silent_startup_failure_reports_the_exit_code`, `tests/test_start_failure.py::test_timeout_ends_a_daemon_that_is_only_slow`, `tests/test_start_failure.py::test_failed_start_does_not_stop_another_starts_daemon`, `tests/test_launch.py::test_terminate_ends_the_whole_family_and_nothing_else` |
 | Documentation | [README](../README.md#use), [when a start fails](../README.md#when-a-start-fails), [daemon lifecycle](PROJECT_ARCHITECTURE.md#4-daemon-lifecycle), [security notes](security.md#ending-a-failed-start) |
 | Demonstration | [Recording](../assets/terminal-demos/lifecycle.svg) |
-| Validation | Linux: a container, 2026-12-25; GitHub Actions for the version before the change to `amphi start`; never a real server. Windows: GitHub Actions for the version before that change, and an earlier one on one Windows 11 PC, 2026-12-22. |
+| Validation | Linux: GitHub Actions and a container, never a real server. Windows: GitHub Actions and one Windows 11 PC. |
 | Limitations | No systemd unit or Windows service, and nothing restarts it. One open fault: on Windows, from a virtual environment, `amphi start` opens a visible terminal window. A start that is itself killed cannot clean up. On Windows a start rarely fails with exit code 0xc000013a; starting again works. On a Windows PC with many processes `amphi stop` can give up after 15 seconds although the daemon stops later. |
 | Last verified | 2026-12-25 |
 

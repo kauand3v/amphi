@@ -18,16 +18,16 @@ machine, it has been run on one. An item that is dropped stays here with the rea
 * Every GitHub Actions job on `92612d2`, 24 Dec 2026: [15 of 15 passed](https://github.com/kauand3v/amphi/actions/runs/51477347609).
   They are lint, types, tests on Ubuntu and Windows with Python 3.10 to 3.14, a built wheel on both, and
   the check with two real users on both.
+* A failed `amphi start` leaves nothing running, on Linux and Windows. Every GitHub Actions job
+  [passed on `c744e24`](https://github.com/kauand3v/amphi/actions/runs/51821231589), 25 Dec 2026.
+* A complete test run on a Windows 11 PC, with Python 3.12, 25 Dec 2026.
 
 ## In progress
 
 * Windows: `amphi start` opens a visible terminal window when Amphi is installed in a virtual
   environment. Not fixed.
-* A failed `amphi start` leaves nothing running. Written and tested on Linux, 25 Dec 2026. It moves to
-  *Completed* when it has also passed on Windows.
 * Windows: make a scan faster on a PC with many processes, so that it fits in the interval and
   `amphi stop` does not give up too early.
-* A complete test run of this version on a Windows 11 PC. GitHub Actions covers Windows Server only.
 * Amphi Product Experience: the welcome screen and the product build. Its final tests are incomplete. The
   build and its only backup are on the owner's PC, not in this repository.
 * The final recovery report. It is incomplete, and not in this repository.
