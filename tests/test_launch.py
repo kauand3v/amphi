@@ -18,8 +18,7 @@ import pytest
 import daemon.platform.launch as launch
 from cli.start import DaemonControlError, start_daemon
 from daemon.platform.launch import LaunchedProcess, TerminationError
-from daemon.state import same_process
-from tests.conftest import CHILD_PYTHON, base_config, wait_until, write_config
+from tests.conftest import CHILD_PYTHON, base_config, still_running, wait_until, write_config
 
 pytestmark = pytest.mark.slow
 
@@ -75,7 +74,7 @@ def family_in(pids: Path, count: int) -> list[int]:
 
 
 def running(processes: list[psutil.Process]) -> list[psutil.Process]:
-    return [proc for proc in processes if same_process(proc.pid, proc.create_time())]
+    return [proc for proc in processes if still_running(proc.pid, proc.create_time())]
 
 
 def test_terminate_ends_the_whole_family_and_nothing_else(
@@ -188,24 +187,26 @@ def test_daemon_that_may_not_be_ended_is_reported(
 # --- the launch itself fails after the process was created -----------------------------
 
 
-def created_pids(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    pids: list[int] = []
-    popen = launch.subprocess.Popen
+def created_processes(monkeypatch: pytest.MonkeyPatch) -> list[psutil.Process]:
+    created: list[psutil.Process] = []
+    popen, identify = launch.subprocess.Popen, psutil.Process
 
     class Recorder(popen):  # type: ignore[misc, valid-type]
         def __init__(self, *args: object, **kwargs: object) -> None:
             super().__init__(*args, **kwargs)
-            pids.append(self.pid)
+            proc = identify(self.pid)
+            proc.create_time()  # remembered by psutil, and needed after the process has ended
+            created.append(proc)
 
     monkeypatch.setattr(launch.subprocess, "Popen", Recorder)
-    return pids
+    return created
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
 def test_process_whose_identity_cannot_be_read_is_ended(
     launch_python: Launch, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    pids = created_pids(monkeypatch)
+    created = created_processes(monkeypatch)
 
     def unreadable(pid: int) -> psutil.Process:
         raise psutil.AccessDenied(pid)
@@ -214,7 +215,7 @@ def test_process_whose_identity_cannot_be_read_is_ended(
         patch.setattr(launch.psutil, "Process", unreadable)
         with pytest.raises(psutil.AccessDenied):
             launch_python(SLEEP)
-    assert len(pids) == 1 and not psutil.pid_exists(pids[0])
+    assert len(created) == 1 and running(created) == []
 
 
 @WINDOWS_ONLY
@@ -230,12 +231,12 @@ def test_process_that_cannot_be_tracked_never_runs(
     function: str,
     result: int,
 ) -> None:
-    pids = created_pids(monkeypatch)
+    created = created_processes(monkeypatch)
     with monkeypatch.context() as patch:
         patch.setattr(getattr(launch, library), function, lambda *_: result)
         with pytest.raises(OSError):
             launch_python("print('ran', flush=True); " + SLEEP)
-    assert len(pids) == 1 and not psutil.pid_exists(pids[0])
+    assert len(created) == 1 and running(created) == []
     assert output.read_text() == ""
 
 

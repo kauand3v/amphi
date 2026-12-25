@@ -37,7 +37,7 @@ from daemon.state import (
     same_process,
     write_metadata,
 )
-from tests.conftest import CHILD_PYTHON, base_config, wait_until, write_config
+from tests.conftest import CHILD_PYTHON, base_config, still_running, wait_until, write_config
 
 pytestmark = pytest.mark.slow
 
@@ -82,14 +82,14 @@ def write_metadata(state_dir, *, pid, create_time, config_path):
 daemon.state.write_metadata = write_metadata
 """
 START_A_CHILD = """
-import subprocess
+import psutil, subprocess
 child = subprocess.Popen(
     [{python!r}, "-c", "import time; time.sleep(600)"],
     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
 )
-with open({child_pid!r}, "w") as handle:
-    handle.write(str(child.pid))
+with open({child!r}, "w") as handle:
+    handle.write(f"{{child.pid}} {{psutil.Process(child.pid).create_time()!r}}")
 """
 
 
@@ -101,13 +101,12 @@ class Startup:
         self.config = load_config(self.config_path)
         self.state_dir = self.config.daemon.state_dir
         self.marker = directory / "reached"
-        self.child_pid_file = directory / "child.pid"
+        self.child_file = directory / "child"
         self._hook = directory / "hook"
         self._monkeypatch = monkeypatch
-        self.child: psutil.Process | None = None
 
     def inject(self, code: str) -> None:
-        body = code.format(python=CHILD_PYTHON, child_pid=str(self.child_pid_file))
+        body = code.format(python=CHILD_PYTHON, child=str(self.child_file))
         header = HOOK_HEADER.format(marker=str(self.marker))
         indented = "".join(f"    {line}\n" for line in body.splitlines())
         self._hook.mkdir(exist_ok=True)
@@ -144,13 +143,10 @@ class Startup:
                 continue
         return found
 
-    def started_child(self) -> psutil.Process:
-        assert wait_until(lambda: self.child_pid_file.exists() and self.child_pid_text() != "")
-        self.child = psutil.Process(int(self.child_pid_text()))
-        return self.child
-
-    def child_pid_text(self) -> str:
-        return self.child_pid_file.read_text(encoding="utf-8")
+    def child_is_running(self) -> bool:
+        """About the process that START_A_CHILD started. Fails if it did not start one."""
+        pid, create_time = self.child_file.read_text(encoding="utf-8").split()
+        return still_running(int(pid), float(create_time))
 
     def assert_nothing_left(self) -> None:
         """Checked at once, without waiting: the failure was reported, so it must be true."""
@@ -169,7 +165,7 @@ class Startup:
 
 
 def is_running(proc: psutil.Process) -> bool:
-    return same_process(proc.pid, proc.create_time())
+    return still_running(proc.pid, proc.create_time())
 
 
 @pytest.fixture
@@ -177,11 +173,8 @@ def startup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Startup
     started = Startup(tmp_path, monkeypatch)
     yield started
     leftovers = started.processes()
-    if started.child_pid_file.exists() and started.child_pid_text():
-        try:
-            leftovers.append(psutil.Process(int(started.child_pid_text())))
-        except psutil.NoSuchProcess:
-            pass
+    if started.child_file.exists() and started.child_is_running():
+        leftovers.append(psutil.Process(int(started.child_file.read_text().split()[0])))
     for proc in leftovers:
         try:
             proc.kill()
@@ -327,9 +320,7 @@ def test_child_of_a_daemon_that_hangs_is_ended_too(startup: Startup) -> None:
     startup.time_out_once_reached()
     with pytest.raises(DaemonControlError, match="timed out"):
         start_daemon(startup.config_path, timeout=60)
-    assert not psutil.pid_exists(int(startup.child_pid_text())) or not is_running(
-        startup.started_child()
-    )
+    assert not startup.child_is_running()
     startup.assert_nothing_left()
 
 
@@ -355,9 +346,7 @@ def test_daemon_started_from_a_virtual_environment_is_ended(
     with pytest.raises(DaemonControlError, match="timed out"):
         start_daemon(startup.config_path, timeout=60)
     assert running == [2 if sys.platform == "win32" else 1]
-    assert not psutil.pid_exists(int(startup.child_pid_text())) or not is_running(
-        startup.started_child()
-    )
+    assert not startup.child_is_running()
     startup.assert_nothing_left()
 
 
@@ -365,9 +354,7 @@ def test_child_of_a_daemon_that_already_exited_is_ended_too(startup: Startup) ->
     startup.inject(START_A_CHILD + "os._exit(7)")
     with pytest.raises(DaemonControlError, match="exit code 7"):
         start_daemon(startup.config_path, timeout=60)
-    assert not psutil.pid_exists(int(startup.child_pid_text())) or not is_running(
-        startup.started_child()
-    )
+    assert not startup.child_is_running()
     startup.assert_nothing_left()
 
 

@@ -12,6 +12,8 @@ import psutil
 import pytest
 import yaml
 
+from daemon.platform.base import same_create_time
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 # On Windows a venv's python.exe is a launcher that runs the real interpreter as a
@@ -94,6 +96,35 @@ def is_suspended(pid: int) -> bool:
         # psutil reports "stopped" on Windows when every thread is suspended.
         return proc.status() == psutil.STATUS_STOPPED
     return proc.status() in (psutil.STATUS_STOPPED, psutil.STATUS_TRACING_STOP)
+
+
+def still_running(pid: int, create_time: float) -> bool:
+    """Whether this process has not ended yet, as the operating system itself sees it.
+
+    ``psutil.pid_exists`` does not tell on Windows. It looks at the list of PIDs, which for a
+    moment still has the PID of a process that has ended. A handle does not have that delay.
+    """
+    try:
+        proc = psutil.Process(pid)
+        if not same_create_time(proc.create_time(), create_time):
+            return False  # its PID belongs to another process now
+        if sys.platform != "win32":
+            return proc.status() not in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD)
+    except psutil.NoSuchProcess:
+        return False
+    import _winapi
+
+    synchronize, no_such_process = 0x00100000, 87
+    try:
+        handle = _winapi.OpenProcess(synchronize, False, pid)
+    except OSError as exc:
+        if exc.winerror == no_such_process:
+            return False
+        raise
+    try:
+        return _winapi.WaitForSingleObject(handle, 0) != _winapi.WAIT_OBJECT_0
+    finally:
+        _winapi.CloseHandle(handle)
 
 
 def wait_until(predicate: Callable[[], bool], timeout: float = 10.0) -> bool:
