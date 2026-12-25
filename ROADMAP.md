@@ -23,8 +23,8 @@ machine, it has been run on one. An item that is dropped stays here with the rea
 
 * Windows: `amphi start` opens a visible terminal window when Amphi is installed in a virtual
   environment. Not fixed.
-* A failed `amphi start` can leave a daemon running. Found on Windows; the cause is in code that Linux
-  uses too. Not fixed.
+* A failed `amphi start` leaves nothing running. Written and tested on Linux, 25 Dec 2026. It moves to
+  *Completed* when it has also passed on Windows.
 * Windows: make a scan faster on a PC with many processes, so that it fits in the interval and
   `amphi stop` does not give up too early.
 * A complete test run of this version on a Windows 11 PC. GitHub Actions covers Windows Server only.

@@ -78,6 +78,7 @@ flowchart LR
   subgraph folder2["daemon/platform/"]
     daemon_platform["__init__.py"]
     daemon_platform_base["base.py"]
+    daemon_platform_launch["launch.py"]
     daemon_platform_linux["linux.py"]
     daemon_platform_win_security["win_security.py"]
     daemon_platform_windows["windows.py"]
@@ -99,7 +100,7 @@ flowchart LR
   cli_main --> daemon_config
   cli_main --> daemon_platform_base
   cli_start --> daemon_config
-  cli_start -.-> daemon_platform_win_security
+  cli_start --> daemon_platform_launch
   cli_start --> daemon_secure_fs
   cli_start --> daemon_state
   daemon_inventory --> daemon_config
@@ -110,6 +111,8 @@ flowchart LR
   daemon_platform -.-> daemon_platform_windows
   daemon_platform_base --> daemon_config
   daemon_platform_base --> daemon_state
+  daemon_platform_launch --> daemon_platform_base
+  daemon_platform_launch -.-> daemon_platform_win_security
   daemon_platform_linux --> daemon_platform_base
   daemon_platform_windows --> daemon_platform_base
   daemon_platform_windows --> daemon_platform_win_security
@@ -166,8 +169,8 @@ sequenceDiagram
   alt already running
     C-->>O: error, exit 2
   end
-  C->>S: create private folder, clear stale metadata and stop request
-  C->>D: Popen, detached, working in the state folder<br/>(private process DACL on Windows)
+  C->>S: create private folder, clear leftover metadata (under the lock) and stop request
+  C->>D: daemon/platform/launch.py: detached, working in the state folder<br/>(own process group; on Windows a job object and a private process DACL)
   D->>S: lock amphi.lock
   alt lock is held
     D-->>C: exits 1, reason in daemon.err.log
@@ -176,6 +179,11 @@ sequenceDiagram
   D->>S: write daemon.json (PID and creation time)
   D->>L: daemon_started
   C->>S: polls until daemon.json names the new process, 15 s at most
+  opt timeout, error or Ctrl+C before that
+    C->>D: end the daemon and all its children, wait until they are gone, 10 s at most
+    C->>S: clear leftover metadata (under the lock)
+    C-->>O: error, exit 2
+  end
   C-->>O: PID, exit 0
   loop every monitor.interval_seconds
     D->>L: scan, threshold events
@@ -193,6 +201,12 @@ The daemon works in the state folder because Python looks for modules in the wor
 and that folder was just checked to be private. `SIGINT` and `SIGTERM` make the daemon write the same stop request to itself. A daemon that was
 killed leaves `daemon.json` behind; `amphi status` calls it stale and the next `amphi start`
 removes it.
+
+A start that fails does not use the stop request, because that is not addressed to one daemon: a daemon
+that is still starting deletes it, and another daemon in the same folder would obey it. The command ends
+the process that it launched instead. How it makes sure that this is the right one is in the
+[security notes](security.md#ending-a-failed-start). While the start is under way, signals that would end
+the command are held back until the cleanup is done.
 
 ## 5. Monitoring pipeline
 
@@ -332,15 +346,17 @@ effect after `amphi stop` and `amphi start`.
 flowchart TB
   scanerr["A scan raises"] --> logged["internal_error in the event log"] --> goon["The daemon scans again<br/>after the interval"]
   fatal["Any other error in the daemon"] --> failed["daemon_failed in the event log,<br/>metadata removed, lock released"] --> restart
-  startup["The daemon exits while starting"] --> tail["amphi start prints the end of<br/>daemon.err.log, or the exit code"] --> restart
-  slow["No metadata within 15 s"] --> request["amphi start writes a stop request<br/>and reports a timeout"] --> late{"Does the daemon<br/>come up later?"}
-  late -- no --> restart
-  late -- yes --> orphan["Known fault: it deletes the stop request<br/>and keeps running"] --> stopit(["The operator runs amphi status,<br/>then amphi stop"])
+  startup["The daemon exits while starting"] --> undo
+  slow["No metadata within 15 s"] --> undo
+  interrupted["Error or Ctrl+C<br/>while amphi start waits"] --> undo
+  undo["amphi start ends what it launched<br/>and clears the metadata"] --> gone{"All of it gone<br/>within 10 s?"}
+  gone -- yes --> tail["It prints the reason: the timeout, the end of<br/>daemon.err.log, or the exit code"] --> restart
+  gone -- no --> survivor["It says that PID ... may still be running"] --> stopit(["The operator looks at<br/>that process"])
   killed["The daemon is killed"] --> stale["daemon.json stays; status calls it stale"] --> restart
   restart(["The operator runs amphi start,<br/>which clears what was left"])
   recycled["The recorded PID belongs<br/>to another process now"] --> ignored["Creation times differ:<br/>treated as stopped, never signalled"] --> restart
   unsafe["State or log path is a link, or<br/>others may write to it"] --> nofix["InsecurePathError; the folder is not changed"] --> person(["The operator corrects it"])
 ```
 
-Nothing restarts the daemon automatically: there is no service installer or supervisor yet. The known
-fault, and another one on Windows, are in the [security notes](security.md#remaining-risks).
+Nothing restarts the daemon automatically: there is no service installer or supervisor yet. A known fault
+on Windows and the limits of the cleanup are in the [security notes](security.md#remaining-risks).

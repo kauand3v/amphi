@@ -11,7 +11,6 @@ from typer.testing import CliRunner
 
 import cli.isolate
 import cli.main
-import cli.start
 from cli.isolate import isolate_process
 from cli.start import DaemonControlError, start_daemon
 from daemon.config import ConfigError, load_config
@@ -31,7 +30,7 @@ def _daemon_that(monkeypatch: pytest.MonkeyPatch, code: str) -> None:
             command = [sys.executable, "-c", code]
         return real(command, *args, **kwargs)  # type: ignore[call-overload]
 
-    monkeypatch.setattr(cli.start.subprocess, "Popen", launch)
+    monkeypatch.setattr(subprocess, "Popen", launch)
 
 
 def test_silent_startup_failure_reports_the_exit_code(

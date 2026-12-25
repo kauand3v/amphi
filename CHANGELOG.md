@@ -9,8 +9,9 @@ entry when `cli/`, `daemon/`, `config/` or `pyproject.toml` changes.
 ## Unreleased
 
 On `92612d2` all 15 GitHub Actions jobs [passed](https://github.com/kauand3v/amphi/actions/runs/51477347609),
-on Ubuntu and Windows Server. There is no complete test run on a Windows 11 PC yet. Two faults of
-`amphi start` on Windows are open: see [Known limitations](README.md#known-limitations).
+on Ubuntu and Windows Server. The change to `amphi start` listed under *Fixed* is newer: it was tested on
+Linux only. There is no complete test run on a Windows 11 PC yet. One fault of `amphi start` on Windows is
+open: see [Known limitations](README.md#known-limitations).
 
 ### Added
 
@@ -32,6 +33,11 @@ on Ubuntu and Windows Server. There is no complete test run on a Windows 11 PC y
 
 ### Fixed
 
+* A failed or interrupted `amphi start` leaves no daemon behind. Before, a daemon that was too slow came
+  up after the error and kept running.
+* A start that timed out could stop the daemon that another `amphi start` had launched at the same
+  moment.
+* A `daemon.json` that cannot be read, and unfinished copies of it, are removed by the next start.
 * When an action succeeds but its final audit record cannot be written, the error now says that the
   action was applied.
 * `.nan`, `.inf` and numbers too large for a float are configuration errors. Before, they silently

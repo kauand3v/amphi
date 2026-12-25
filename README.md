@@ -31,8 +31,11 @@ Checked on 24 Dec 2026:
   [passed on `92612d2`](https://github.com/kauand3v/amphi/actions/runs/51477347609), on Ubuntu and on
   Windows Server. One of them uses two real accounts to check that a Windows user cannot control the
   daemon and processes of another. It had failed on an earlier version, `596d4cc`.
-* **What is still broken.** `amphi start` has two open faults on Windows: it opens a visible terminal
-  window, and a failed start can leave a daemon running. See [Known limitations](#known-limitations).
+* **What changed after that run.** A failed `amphi start` no longer leaves a daemon running. See
+  [When a start fails](#when-a-start-fails). This change passed all tests in a Linux container on
+  25 Dec 2026. It has not run on Windows or in GitHub Actions yet.
+* **What is still broken.** `amphi start` opens a visible terminal window on Windows. See
+  [Known limitations](#known-limitations).
 * **What is not finished.** The Amphi Product Experience and the final recovery report. Neither is in
   this repository.
 
@@ -51,8 +54,8 @@ not been run on a real server, or for a long time on a busy host.
 
 | Capability | Linux | Windows | Notes |
 |---|---|---|---|
-| CLI `start`, `stop`, `status`, `isolate` | CI-VERIFIED | CI-VERIFIED, two open faults in `start` ¹ | Typer, `amphi` entry point |
-| Detached daemon: one instance, PID and creation-time metadata, stale-state cleanup, clean stop | CI-VERIFIED | CI-VERIFIED ¹ | `amphi stop` leaves a stop request in the state directory. On Linux, SIGTERM and SIGINT also stop it cleanly |
+| CLI `start`, `stop`, `status`, `isolate` | TESTED ¹ | IMPLEMENTED ¹, one open fault in `start` | Typer, `amphi` entry point |
+| Detached daemon: one instance, PID and creation-time metadata, stale-state cleanup, clean stop, nothing left after a failed start | TESTED ¹ | IMPLEMENTED ¹ | `amphi stop` leaves a stop request in the state directory. On Linux, SIGTERM and SIGINT also stop it cleanly |
 | Strict YAML configuration | CI-VERIFIED | CI-VERIFIED | Unknown keys and unusable values are errors |
 | CPU and memory thresholds per process, with alert cooldown | CI-VERIFIED | CI-VERIFIED | Polling with psutil. Processes shorter than the interval are missed |
 | Open-file count on alert | CI-VERIFIED | CI-VERIFIED | Only for processes that crossed a threshold |
@@ -66,8 +69,8 @@ not been run on a real server, or for a long time on a busy host.
 | Host inventory and drift (`amphi inventory`, `amphi drift`) | CI-VERIFIED | CI-VERIFIED | This host, on demand. Services on Windows only |
 | macOS | Not supported | | Monitoring may work; containment refuses |
 
-¹ The CI jobs start and stop the daemon on Windows Server. They do not look for a window on the
-screen, and they do not cover a start that takes too long.
+¹ CI-VERIFIED on `92612d2`. `amphi start` was changed after that run, so it needs a new one. No test
+looks for a window on the screen.
 
 ² On Windows the tests that put a symbolic link at a configured path were skipped, because creating
 one needs a privilege. The tests with a junction and with unsafe access lists passed.
@@ -81,7 +84,7 @@ evidence.
 |---|---|---|
 | Linux | GitHub Actions on Ubuntu 26.04 and a container, Python 3.10 to 3.14 | A real server |
 | Windows Server 2025 | GitHub Actions, Python 3.10 to 3.14 | A real server |
-| Windows 11 | None complete. An earlier version passed the two-user check on one PC on 22 Dec 2026 | A full test run, and the two faults in `amphi start` fixed |
+| Windows 11 | None complete. An earlier version passed the two-user check on one PC on 22 Dec 2026 | A full test run, and the terminal window that `amphi start` opens fixed |
 | macOS | None | Not supported |
 
 The numbers are under [Testing](#testing).
@@ -155,6 +158,30 @@ makes them again.
 
 Exit codes: `0` success, `1` containment refused or failed, `2` configuration, daemon-control or
 inventory error, `3` drift found.
+
+### When a start fails
+
+`amphi start` waits up to 15 seconds for the daemon to report its PID. If the daemon exits, does not
+report in time, or anything else goes wrong while the command waits, the command:
+
+1. ends the process that it started, and every process which that one started. It waits up to
+   10 seconds until they are gone;
+2. removes what they left in the state folder: `daemon.json` and its unfinished copies. The operating
+   system releases the lock;
+3. prints the reason and exits with `2`. You can start again at once.
+
+Ctrl+C during the start cleans up in the same way, and so do SIGTERM and SIGHUP on Linux and Ctrl+Break
+on Windows. The exit code is then 128 plus the number of the signal, so 130 for Ctrl+C. A signal that
+is ignored, as under `nohup`, stays ignored.
+
+Only processes of this start are ended. The command knows them because it created them, never by a name
+or by a PID in a file. A daemon that was already running, or that another `amphi start` launched at the
+same moment, is not touched, and neither is a process that got the PID of an old daemon.
+
+If a process can't be ended, the error says so and names its PID. Look at that process before you start
+again. What is not covered: if `amphi start` itself is killed with `kill -9` or Task Manager, or its
+window is closed on Windows, nobody is left to clean up. The daemon may then still come up.
+`amphi status` shows it, and `amphi stop` ends it.
 
 ### Inventory and drift
 
@@ -232,7 +259,7 @@ listener and no way to control it from another machine.
 |---|---|
 | `cli/` | The `amphi` command. It starts and stops the daemon, and does containment, inventory and drift itself |
 | `daemon/run.py` | The detached daemon. It scans the processes at every interval and writes events. It never acts on a process |
-| `daemon/platform/` | What differs between Linux and Windows when a process is suspended, resumed or killed |
+| `daemon/platform/` | What differs between Linux and Windows when a process is suspended, resumed or killed, and when the daemon is launched |
 | `daemon/secure_fs.py` | Creates private files and folders, and refuses unsafe ones |
 | State folder | One lock, the PID and creation time of the daemon, and the stop request. The command and the daemon communicate only through it |
 
@@ -303,16 +330,10 @@ None of these is fixed.
 1. **`amphi start` opens a visible terminal window on Windows.** It happens when Amphi is installed in
    a virtual environment, as described under [Install](#install). The window hosts the daemon, and
    stays open after the daemon ends. It was found on a Windows 11 PC.
-2. **A failed `amphi start` can leave a daemon running.** The command gives up after 15 seconds with
-   `timed out waiting for the daemon to publish its PID metadata`. A slow daemon can still come up
-   after that. It deletes the stop request that the command left, and keeps running. After this
-   error, wait a moment, run `amphi status`, and run `amphi stop` if it says that the daemon is
-   running. This was found on Windows, but the cause is in code that both systems use: a start that
-   was slowed down on purpose did the same on Linux.
-3. **`amphi stop` can give up too early on a Windows PC with many processes.** One scan can take
+2. **`amphi stop` can give up too early on a Windows PC with many processes.** One scan can take
    longer than the interval there. The command then fails after 15 seconds, although the daemon stops
    later.
-4. **`amphi start` rarely fails on Windows with exit code `0xc000013a`.** Nothing is left behind, and
+3. **`amphi start` rarely fails on Windows with exit code `0xc000013a`.** Nothing is left behind, and
    starting again works.
 
 ### Unfinished work
@@ -333,6 +354,7 @@ None of these is fixed.
 * Logs are local. They are not tamper-evident and are not sent anywhere, and nobody is notified.
 * Monitoring polls. A process that lives shorter than the interval is not seen.
 * There is no systemd unit or Windows service. Nothing starts the daemon at boot or restarts it.
+* A start that needs more than 15 seconds fails, and its daemon is ended. The limit can't be configured.
 * There is no release, no license and no security contact yet.
 
 The full list, with the reasons, is in [docs/security.md](docs/security.md#remaining-risks).
@@ -366,6 +388,10 @@ On Windows, `scripts/windows_cross_user_check.ps1` does the same from an elevate
 | The same run, two real users, Python 3.12 | `92612d2`, 24 Dec 2026 | Linux: 31 of 31 checks passed. Windows: 71 of 71 |
 | The same run, lint, types, and a built wheel on both systems | `92612d2`, 24 Dec 2026 | Passed |
 | Linux container, Python 3.10 to 3.14, as root; 3.11 to 3.13 also as a normal user | The same code, 24 Dec 2026 | 222 passed, 21 skipped on each |
+| Linux container, Python 3.10 to 3.14, as root | With the change to `amphi start`, 25 Dec 2026 | 257 passed, 24 skipped on each |
+| Linux container, Python 3.12, as a normal user | The same code, 25 Dec 2026 | 256 passed, 25 skipped |
+| Linux container, two real users, Python 3.12 | The same code, 25 Dec 2026 | 31 of 31 checks passed |
+| Windows, all tests | With the change to `amphi start` | **Not proven**: not run yet |
 | Windows 11 PC, all tests | `92612d2` | **Not proven**: no complete run yet |
 | Windows 11 PC, two real users, Python 3.12 | `596d4cc` with the fix, 22 Dec 2026 | 71 of 71 checks passed |
 | GitHub Actions, Windows, two real users | `596d4cc`, 22 Dec 2026 | **Failed**: 7 checks. Fixed since |
@@ -398,7 +424,8 @@ no private address for security reports either: do not put sensitive details in 
 * **Completed:** the recovered core (monitoring, manual containment with its audit log, private files,
   inventory and drift), the protection between users on Windows, and a GitHub Actions run in which
   every job passed.
-* **IN PROGRESS:** the two faults in `amphi start` on Windows, a faster scan on Windows, a full test run
+* **IN PROGRESS:** the terminal window that `amphi start` opens on Windows, the first Windows run of the
+  change to `amphi start`, a faster scan on Windows, a full test run
   on Windows 11, the Amphi Product Experience, the final recovery report, and replacing the old tree
   on `main`.
 * **PLANNED:** service installers, a versioned event format, detection rules and policies, tamper-evident

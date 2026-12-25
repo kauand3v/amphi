@@ -171,9 +171,33 @@ def read_metadata(state_dir: Path) -> dict[str, Any] | None:
 def clear_metadata(state_dir: Path) -> None:
     path = metadata_path(state_dir)
     try:
-        path.unlink()
+        _retry_windows_sharing(path.unlink)
     except FileNotFoundError:
         return
+
+
+def clear_leftover_metadata(state_dir: Path) -> None:
+    """Remove the metadata of a daemon that is gone, and what it was still writing.
+
+    Done while holding the daemon lock, which proves that no daemon is running. If the
+    lock is taken, the files belong to the daemon that holds it and are left alone, even
+    if they are damaged. Without the lock, a daemon that starts at the same moment could
+    lose its metadata, and ``amphi stop`` would not find it.
+    """
+    unfinished = METADATA_NAME + ".*.tmp"  # see _write_private_text
+    if not metadata_path(state_dir).exists() and not any(state_dir.glob(unfinished)):
+        return
+    lock = DaemonLock(state_dir / LOCK_NAME)
+    try:
+        lock.acquire()
+    except DaemonLockError:
+        return
+    try:
+        clear_metadata(state_dir)
+        for path in state_dir.glob(unfinished):
+            path.unlink(missing_ok=True)
+    finally:
+        lock.release()
 
 
 def same_process(pid: int, create_time: float) -> bool:

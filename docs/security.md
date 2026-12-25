@@ -1,7 +1,8 @@
 # Amphi security notes (Phase 0.5)
 
-Scope: the code in this repository as of 24 Dec 2026 (`92612d2`). Amphi is a single-host lab tool for one
-trusted administrator. It is not production-ready and must not be exposed to other users.
+Scope: the code in this repository as of 25 Dec 2026, which is `92612d2` and the change to `amphi start`.
+Amphi is a single-host lab tool for one trusted administrator. It is not production-ready and must not be
+exposed to other users.
 
 ## Trust model
 
@@ -34,6 +35,28 @@ Found and fixed in the review of 23 Dec 2026. Each was reproduced on Linux first
 | R5 | After a PID was reused, an alert could name the creation time of the dead process, or be suppressed by its cooldown | The sample is dropped and the next scan starts afresh | `test_monitor_reports_the_process_that_really_has_a_reused_pid`, `test_sample_of_a_reused_pid_is_not_reported` (`tests/test_monitor.py`) |
 
 <!-- docs-ignore: yaml.py -->
+
+## Ending a failed start
+
+`amphi start` is the one place where Amphi ends a process without being told which one. It is limited to
+what that same command created (`daemon/platform/launch.py`):
+
+* **No lookup.** The process is the one that the command launched and still holds. PID files, names and
+  command lines play no part, so a stale or planted `daemon.json` cannot redirect it.
+* **No PID reuse.** On Linux the daemon leads its own process group, and the group is signalled only while
+  its leader is an unreaped child with the recorded creation time. Until it is reaped, the kernel gives its
+  PID to nobody else. On Windows the daemon is created suspended, put into a new unnamed job object and
+  then resumed. The job is ended, not a PID.
+* **No other daemon.** A failed start writes no stop request. That request is addressed to whichever daemon
+  runs in the state folder, so it could stop one that another start had launched.
+* **No other user.** The rights are those of the caller. The process DACL on Windows is applied at creation
+  as before, and the job object is created with the same one.
+* **State only under the lock.** `daemon.json` is removed only while the command holds the daemon lock,
+  which proves that no daemon is running.
+* **No false success.** If a process cannot be ended within 10 seconds, or the system refuses, the error
+  says that it may still be running and names its PID.
+
+The tests are in `tests/test_start_failure.py` and `tests/test_launch.py`.
 
 ## Administrator and root contexts
 
@@ -103,7 +126,8 @@ leaves a short window.
    above. Its Windows cross-user job passed 71 of 71 checks. The same job had failed 7 checks in run
    50966548768 (commit `596d4cc`, 22 Dec 2026), before the boundary was written: the second user ended
    the owner's daemon and killed the owner's process with `amphi isolate`. On Windows the tests of R2,
-   which need a symbolic link, were skipped; junctions are tested.
+   which need a symbolic link, were skipped; junctions are tested. The change to `amphi start` of
+   25 Dec 2026 is newer than that run and has been tested on Linux only.
 
 **Acceptable Phase-0 limitations (documented, not fixed)**
 
@@ -151,16 +175,20 @@ leaves a short window.
     configuration and its parent directories writable only by the operator.
 18. A key that appears twice in `amphi.yaml` is not reported; the last value wins.
 
-**Open faults of `amphi start` (not fixed)**
+**Open fault of `amphi start` (not fixed)**
 
 19. Windows, virtual environments: `amphi start` opens a visible terminal window that hosts the daemon
     and stays open after the daemon ends. Found on a Windows 11 PC. GitHub Actions does not look for
     windows, so its result says nothing about this.
-20. A failed start can leave a daemon running. After 15 seconds without PID metadata, `amphi start`
-    writes a stop request and reports a timeout. A daemon that comes up later deletes that request in
-    `daemon/run.py`, before it publishes its metadata, and keeps running although the operator was told
-    that the start failed. Found on Windows. The code is the same on Linux, where a start slowed down on
-    purpose did it too (24 Dec 2026). `amphi status` shows such a daemon and `amphi stop` ends it.
+
+**Limits of the cleanup after a failed start**
+
+20. The cleanup runs in `amphi start`. If that command is ended by force (SIGKILL, Task Manager) or its
+    Windows terminal is closed during the start, nothing is cleaned up and the daemon may still come up.
+    `amphi status` shows it and `amphi stop` ends it.
+21. On Linux the cleanup ends the daemon's process group. A child that moved to a session of its own
+    would survive. The daemon starts no processes on Linux. On Windows a job object holds every
+    descendant, so there is no such gap.
 
 ## Reporting
 

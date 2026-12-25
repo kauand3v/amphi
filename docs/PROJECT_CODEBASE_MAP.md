@@ -13,7 +13,7 @@ written by hand and changes when the structure does.
 |---|---|
 | `cli/` | The `amphi` command: argument handling, daemon control, manual containment, inventory and drift. |
 | `daemon/` | Configuration, state, logging and the monitoring loop, plus the inventory code the CLI uses. |
-| `daemon/platform/` | Process identity and protection rules, and one controller for each operating system. |
+| `daemon/platform/` | Process identity and protection rules, one controller for each operating system, and the launch of the daemon. |
 | `daemon/watchdog/` | Process sampling and thresholds. |
 | `config/` | The default configuration, used when no other file is found. |
 | `tests/` | The pytest suite. Destructive tests only target processes the suite starts. |
@@ -55,6 +55,7 @@ Every tracked or new file that Git does not ignore.
 │   ├── platform/
 │   │   ├── __init__.py
 │   │   ├── base.py
+│   │   ├── launch.py
 │   │   ├── linux.py
 │   │   ├── win_security.py
 │   │   └── windows.py
@@ -100,6 +101,7 @@ Every tracked or new file that Git does not ignore.
 │   ├── test_config.py
 │   ├── test_containment.py
 │   ├── test_inventory.py
+│   ├── test_launch.py
 │   ├── test_lifecycle.py
 │   ├── test_logging.py
 │   ├── test_monitor.py
@@ -107,6 +109,7 @@ Every tracked or new file that Git does not ignore.
 │   ├── test_permissions.py
 │   ├── test_runtime_robustness.py
 │   ├── test_security_regressions.py
+│   ├── test_start_failure.py
 │   ├── test_state.py
 │   └── test_windows_process_boundary.py
 ├── .gitattributes
@@ -135,12 +138,13 @@ Every tracked or new file that Git does not ignore.
 | `daemon/logging_utils.py` | Structured JSONL logging with rotation. | `JsonlFormatter`, `PrivateRotatingFileHandler`, `StrictRotatingFileHandler`, `configure_logging`, `configure_audit_logging`, `shutdown_audit_logging`, `shutdown_logging`, `log_event` |
 | `daemon/platform/__init__.py` | Platform adapters for manual process containment. | `Controller`, `get_controller` |
 | `daemon/platform/base.py` | Process identity and protection checks used before any containment action. | `ContainmentError`, `ProtectedProcessError`, `AccessDeniedError`, `AuthorizationError`, `same_create_time`, `ProcessIdentity`, `ProtectionPolicy`, `actor_lineage`, `reject_protected_pid`, `assert_actionable`, `snapshot_identity`, `runs_amphi_daemon`, `read_identity`, `require_same_process` |
+| `daemon/platform/launch.py` | Launch the daemon so that everything the launch created can be ended again. | `TerminationError`, `LaunchedProcess`, `LaunchedProcess` |
 | `daemon/platform/linux.py` | Linux containment through signals bound to a pidfd when the kernel provides one. | `LinuxController` |
 | `daemon/platform/win_security.py` | Windows user SIDs read from tokens, and a private DACL for Amphi's own processes. | `process_user_sid`, `effective_user_sid`, `private_process_creation`, `protect_current_process` |
 | `daemon/platform/windows.py` | Windows containment through a single process handle that is verified before use. | `filetime_to_epoch`, `authorized_owner_sid`, `WindowsController` |
 | `daemon/run.py` | Daemon entry point. | `serve`, `daemon_status`, `main` |
 | `daemon/secure_fs.py` | Least-privilege creation of Amphi's state and log files. | `InsecurePathError`, `ensure_private_dir`, `open_private_file`, `private_opener`, `current_user_sid`, `restrict_windows_dir`, `check_windows_acl` |
-| `daemon/state.py` | Daemon lock, PID metadata, and cross-platform stop requests. | `DaemonLockError`, `DaemonLock`, `metadata_path`, `stop_path`, `write_metadata`, `read_metadata`, `clear_metadata`, `same_process`, `running_metadata`, `stale_metadata`, `request_stop`, `stop_requested`, `clear_stop_request` |
+| `daemon/state.py` | Daemon lock, PID metadata, and cross-platform stop requests. | `DaemonLockError`, `DaemonLock`, `metadata_path`, `stop_path`, `write_metadata`, `read_metadata`, `clear_metadata`, `clear_leftover_metadata`, `same_process`, `running_metadata`, `stale_metadata`, `request_stop`, `stop_requested`, `clear_stop_request` |
 | `daemon/watchdog/__init__.py` | Process sampling and threshold detection. | — |
 | `daemon/watchdog/monitor.py` | Cross-platform process sampling and resource-threshold events. | `ProcessSnapshot`, `ProcessMonitor` |
 <!-- /generated:modules -->
@@ -265,6 +269,7 @@ packaging reads it from there.
 | `tests/test_config.py` | Which configuration files are accepted, and what is refused. |
 | `tests/test_containment.py` | Process identity, protection and containment. |
 | `tests/test_inventory.py` | Host inventory and drift against an approved inventory. Everything here is read-only. |
+| `tests/test_launch.py` | A launch is one unit: the launched process and what it creates end together, or not at all. |
 | `tests/test_lifecycle.py` | End-to-end daemon lifecycle with a real detached daemon process. |
 | `tests/test_logging.py` | The JSONL envelope, rotation, and the separate strict audit log. |
 | `tests/test_monitor.py` | Threshold detection with fake processes. No host process is touched. |
@@ -272,6 +277,7 @@ packaging reads it from there.
 | `tests/test_permissions.py` | Least-privilege permissions for state, lock and log files. |
 | `tests/test_runtime_robustness.py` | Lifecycle and containment robustness with real processes. |
 | `tests/test_security_regressions.py` | Attacks and accidents that once got past Amphi's own checks, run end to end. |
+| `tests/test_start_failure.py` | `amphi start` that fails must leave no process behind, and must harm no other one. |
 | `tests/test_state.py` | Lock and PID-metadata behaviour, without starting a daemon. |
 | `tests/test_windows_process_boundary.py` | Windows per-user boundary: SID authorization and the daemon's process DACL. |
 <!-- /generated:tests -->
@@ -293,10 +299,10 @@ The documentation check has no job of its own. The pytest suite in `test` includ
 
 ## Branches
 
-Checked on 2026-12-24 against `origin`:
+Checked on 2026-12-25 against `origin`:
 
-* `recovery/restore-main` (`92612d2`) has the newest published code, which this page describes. It is
-  three commits ahead of the next branch.
+* `recovery/restore-main` (`9869932`) has the newest published code. Its code is that of `92612d2`. It is
+  four commits ahead of the next branch. The change to `amphi start` that this page describes is newer.
 * `windows-validation/runtime` (`596d4cc`) has the version before the recovery.
 * `main` (`41a0a61`) still has the original placeholder tree: 124 files, of which 99 are empty and
   21 hold one byte. None of it is described here.
