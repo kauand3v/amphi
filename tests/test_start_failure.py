@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+import venv
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -326,6 +327,34 @@ def test_child_of_a_daemon_that_hangs_is_ended_too(startup: Startup) -> None:
     startup.time_out_once_reached()
     with pytest.raises(DaemonControlError, match="timed out"):
         start_daemon(startup.config_path, timeout=60)
+    assert not psutil.pid_exists(int(startup.child_pid_text())) or not is_running(
+        startup.started_child()
+    )
+    startup.assert_nothing_left()
+
+
+def test_daemon_started_from_a_virtual_environment_is_ended(
+    startup: Startup, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On Windows its ``python.exe`` runs the real interpreter as a second process."""
+    environment = tmp_path / "venv"
+    venv.create(environment, symlinks=sys.platform != "win32")
+    packages = next(environment.glob("**/site-packages"))
+    packages.joinpath("tests.pth").write_text("\n".join(filter(None, sys.path)), encoding="utf-8")
+    python = "Scripts/python.exe" if sys.platform == "win32" else "bin/python"
+    monkeypatch.setattr(sys, "executable", str(environment / python))
+    startup.inject(START_A_CHILD + "hang()")
+    running: list[int] = []
+
+    def reached() -> bool:
+        if startup.marker.exists() and not running:
+            running.append(len(startup.processes()))
+        return bool(running)
+
+    startup.time_out_when(reached)
+    with pytest.raises(DaemonControlError, match="timed out"):
+        start_daemon(startup.config_path, timeout=60)
+    assert running == [2 if sys.platform == "win32" else 1]
     assert not psutil.pid_exists(int(startup.child_pid_text())) or not is_running(
         startup.started_child()
     )
