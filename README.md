@@ -32,8 +32,7 @@ Checked on 25 Dec 2026:
   Windows Server. One of them uses two real accounts to check that a Windows user cannot control the
   daemon and processes of another. It had failed on an earlier version, `596d4cc`.
 * **What changed last.** A failed `amphi start` no longer leaves a daemon running. See
-  [When a start fails](#when-a-start-fails). This change is on the branch
-  `windows-validation/start-lifecycle` and is not merged yet.
+  [When a start fails](#when-a-start-fails).
 * **What is still broken.** `amphi start` opens a visible terminal window on Windows. See
   [Known limitations](#known-limitations).
 * **What is not finished.** The Amphi Product Experience and the final recovery report. Neither is in
@@ -420,10 +419,8 @@ no private address for security reports either: do not put sensitive details in 
 * **Completed:** the recovered core (monitoring, manual containment with its audit log, private files,
   inventory and drift), the protection between users on Windows, and a GitHub Actions run in which
   every job passed.
-* **IN PROGRESS:** the terminal window that `amphi start` opens on Windows, the first Windows run of the
-  change to `amphi start`, a faster scan on Windows, a full test run
-  on Windows 11, the Amphi Product Experience, the final recovery report, and replacing the old tree
-  on `main`.
+* **IN PROGRESS:** the terminal window that `amphi start` opens on Windows, a faster scan on Windows, the
+  Amphi Product Experience, the final recovery report, and replacing the old tree on `main`.
 * **PLANNED:** service installers, a versioned event format, detection rules and policies, tamper-evident
   evidence, response with approvals, agent identity, a control plane and console, integrations, and
   native collectors. A console with demonstration data exists on a

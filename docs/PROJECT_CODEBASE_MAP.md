@@ -300,11 +300,11 @@ The documentation check has no job of its own. The pytest suite in `test` includ
 
 ## Branches
 
-Checked on 2026-12-25 against `origin`:
+Checked on 2026-12-28 against `origin`:
 
-* `windows-validation/start-lifecycle` has the newest code, which this page describes. It is
-  `recovery/restore-main` and the change to `amphi start`, and is not merged yet.
-* `recovery/restore-main` (`9869932`) has the recovered code, as tested on `92612d2`.
+* `recovery/restore-main` has the newest code, which this page describes.
+* `windows-validation/start-lifecycle` is where the change to `amphi start` was tested. It has nothing that
+  `recovery/restore-main` does not have.
 * `windows-validation/runtime` (`596d4cc`) has the version before the recovery.
 * `main` (`41a0a61`) still has the original placeholder tree: 124 files, of which 99 are empty and
   21 hold one byte. None of it is described here.
